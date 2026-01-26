@@ -1758,6 +1758,32 @@ REG_BPROP_BUILDER("AddScalar").SetUnusedInputs({i0, i3}).SetBody(BODYFUNC(ib) {
   return {dout, ib->OutZeros(other), ib->OutZeros(alpha)};
 });
 
+REG_BPROP_BUILDER("AddScalarTensor").SetUnusedInputs({i1, i3}).SetBody(BODYFUNC(ib) {
+  const auto &input = ib->GetInput(i0);
+  const auto &other = ib->GetInput(i1);
+  const auto &alpha = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+
+  NodePtr grad_other = nullptr;
+  if (other->need_compute_grad_out()) {
+    auto alpha_opt = GetAlpha(alpha);
+    if (!alpha_opt.has_value()) {
+      grad_other = ib->Muls(dout, alpha);
+    } else {
+      if (alpha_opt.value() == 1) {
+        grad_other = dout;
+      } else {
+        grad_other = ib->Muls(dout, alpha);
+      }
+    }
+    grad_other = ib->Cast(grad_other, ib->GetDtype(other));
+  } else {
+    grad_other = ib->OutZeros(other);
+  }
+
+  return {ib->OutZeros(input), grad_other, ib->OutZeros(alpha)};
+});
+
 REG_BPROP_BUILDER("InplaceAddsExt").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);
   const auto &y = ib->GetInput(i1);
@@ -2297,7 +2323,7 @@ REG_BPROP_BUILDER("AsinhExt").SetUnusedInputs({i1}).SetBody(BODYFUNC(ib) {
   if (x_dtype_id == kNumberTypeComplex64 || x_dtype_id == kNumberTypeComplex128) {
     MS_EXCEPTION(TypeError) << "For 'Asinh', gradient not support for complex type currently.";
   } else {
-    dx = dout * ib->Rsqrt(ib->AddScalar(ib->Square(x), ib->ValueByType(1, ib->GetDtype(x)), ib->Value(1)));
+    dx = dout * ib->Rsqrt(ib->AddScalar(ib->Square(x), ib->ValueByType(1, ib->GetDtype(x)), ib->Value<int64_t>(1)));
   }
   return {dx};
 });
@@ -2504,7 +2530,7 @@ REG_BPROP_BUILDER("AtanExt").SetUnusedInputs({i1}).SetBody(BODYFUNC(ib) {
   if (x_dtype_id == kNumberTypeComplex64 || x_dtype_id == kNumberTypeComplex128) {
     MS_EXCEPTION(TypeError) << "For 'Atan', gradient not support for complex type currently.";
   } else {
-    dx = ib->Div(dout, ib->AddScalar(ib->Square(x), ib->Value(1), ib->Value(1)));
+    dx = ib->Div(dout, ib->AddScalar(ib->Square(x), ib->Value(1), ib->Value<int64_t>(1)));
   }
   return {dx};
 });
@@ -2523,7 +2549,7 @@ REG_BPROP_BUILDER("AtanGrad").SetUnusedInputs({i1}).SetBody(BODYFUNC(ib) {
 REG_BPROP_BUILDER("Log1p").SetUnusedInputs({i1}).SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);
   const auto &dout = ib->GetInput(i2);
-  auto x_1p = ib->AddScalar(x, ib->ValueByType(1, ib->GetDtype(x)), ib->Value(1));
+  auto x_1p = ib->AddScalar(x, ib->ValueByType(1, ib->GetDtype(x)), ib->Value<int64_t>(1));
   TypeId exp_type = ib->GetDtypeId(x);
   if (exp_type == kNumberTypeComplex64 || exp_type == kNumberTypeComplex128) {
     x_1p = ib->Conj(x_1p);
@@ -2536,8 +2562,8 @@ REG_BPROP_BUILDER("LogAddExp").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);
   const auto &y = ib->GetInput(i1);
   const auto &dout = ib->GetInput(i3);
-  auto exp_x_y_1p = ib->AddScalar(ib->Exp(ib->Sub(x, y)), ib->ValueByType(1, ib->GetDtype(x)), ib->Value(1));
-  auto exp_y_x_1p = ib->AddScalar(ib->Exp(ib->Sub(y, x)), ib->ValueByType(1, ib->GetDtype(x)), ib->Value(1));
+  auto exp_x_y_1p = ib->AddScalar(ib->Exp(ib->Sub(x, y)), ib->ValueByType(1, ib->GetDtype(x)), ib->Value<int64_t>(1));
+  auto exp_y_x_1p = ib->AddScalar(ib->Exp(ib->Sub(y, x)), ib->ValueByType(1, ib->GetDtype(x)), ib->Value<int64_t>(1));
   auto dx = ib->Div(dout, exp_y_x_1p);
   auto dy = ib->Div(dout, exp_x_y_1p);
   return BinopGradCommon(ib, x, y, dx, dy);
@@ -2547,10 +2573,10 @@ REG_BPROP_BUILDER("LogAddExp2").FreeUselessValues_O({}).SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);
   const auto &y = ib->GetInput(i1);
   const auto &dout = ib->GetInput(i3);
-  auto exp_x_y_1p =
-    ib->AddScalar(ib->PowScalarTensor(ib->Value(2), ib->Sub(x, y)), ib->ValueByType(1, ib->GetDtype(x)), ib->Value(1));
-  auto exp_y_x_1p =
-    ib->AddScalar(ib->PowScalarTensor(ib->Value(2), ib->Sub(y, x)), ib->ValueByType(1, ib->GetDtype(x)), ib->Value(1));
+  auto exp_x_y_1p = ib->AddScalar(ib->PowScalarTensor(ib->Value(2), ib->Sub(x, y)), ib->ValueByType(1, ib->GetDtype(x)),
+                                  ib->Value<int64_t>(1));
+  auto exp_y_x_1p = ib->AddScalar(ib->PowScalarTensor(ib->Value(2), ib->Sub(y, x)), ib->ValueByType(1, ib->GetDtype(x)),
+                                  ib->Value<int64_t>(1));
   auto dx = ib->Div(dout, exp_y_x_1p);
   auto dy = ib->Div(dout, exp_x_y_1p);
   return BinopGradCommon(ib, x, y, dx, dy);
@@ -2730,7 +2756,7 @@ REG_BPROP_BUILDER("Expm1").FreeUselessValues_I({}).SetBody(BODYFUNC(ib) {
   if (exp_type == kNumberTypeComplex64 || exp_type == kNumberTypeComplex128) {
     out = ib->Conj(out);
   }
-  auto out_1p = ib->AddScalar(out, ib->ValueByType(1, ib->GetDtype(out)), ib->Value(1));
+  auto out_1p = ib->AddScalar(out, ib->ValueByType(1, ib->GetDtype(out)), ib->Value<int64_t>(1));
   auto dx = ib->Mul(dout, out_1p);
   return {dx};
 });
@@ -2939,7 +2965,7 @@ REG_BPROP_BUILDER("Tan").SetBody(BODYFUNC(ib) {
   if (x_dtype_id == kNumberTypeComplex64 || x_dtype_id == kNumberTypeComplex128) {
     MS_EXCEPTION(TypeError) << "For 'Tan', gradient not support for complex type currently.";
   } else {
-    dx = dout * ib->AddScalar(ib->Square(out), ib->ValueByType(1, ib->GetDtype(x)), ib->Value(1));
+    dx = dout * ib->AddScalar(ib->Square(out), ib->ValueByType(1, ib->GetDtype(x)), ib->Value<int64_t>(1));
   }
   return {dx};
 });
@@ -4640,7 +4666,7 @@ REG_BPROP_BUILDER("Renorm").SetUnusedInputs({i1}).SetBody(BODYFUNC(ib) {
     norm_bp = ib->Mul(input_scaled, scale_v);
   }
 
-  auto v = ib->AddScalar(norm, ib->ValueByType(ext, ib->GetDtype(norm)), ib->Value(1));
+  auto v = ib->AddScalar(norm, ib->ValueByType(ext, ib->GetDtype(norm)), ib->Value<int64_t>(1));
   auto inv_norm = ib->Reciprocal(v);
   auto grad_norm = ib->Mul(ib->Muls(inv_norm, ib->ValueByType(max_norm, ib->GetDtype(inv_norm))),
                            ib->Sub(dout, (ib->Mul(inv_norm, norm_bp))));
@@ -5045,8 +5071,8 @@ REG_BPROP_BUILDER("Polygamma").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {
   auto a = ib->GetInput(i0);
   auto x = ib->GetInput(i1);
   const auto &dout = ib->GetInput(i3);
-  auto one = ib->Value(1);
-  a = ib->AddScalar(a, one, ib->Value(1));
+  auto one = ib->Value<int64_t>(1);
+  a = ib->AddScalar(a, one, ib->Value<int64_t>(1));
   NodePtr dx;
   if (ib->GetDtypeId(x) == kNumberTypeFloat16) {
     x = ib->Cast(x, kNumberTypeFloat64);
@@ -5124,10 +5150,10 @@ REG_BPROP_BUILDER("Zeta").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);
   const auto &q = ib->GetInput(i1);
   const auto &dout = ib->GetInput(i3);
-  auto dq =
-    ib->Mul((ib->Mul((ib->Neg(x)),
-                     (ib->Emit("Zeta", {ib->AddScalar(x, ib->ValueByType(1, ib->GetDtype(x)), ib->Value(1)), q})))),
-            dout);
+  auto dq = ib->Mul(
+    (ib->Mul((ib->Neg(x)),
+             (ib->Emit("Zeta", {ib->AddScalar(x, ib->ValueByType(1, ib->GetDtype(x)), ib->Value<int64_t>(1)), q})))),
+    dout);
   return {ib->OutZeros(x), dq};
 });
 

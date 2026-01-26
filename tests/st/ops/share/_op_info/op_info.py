@@ -699,7 +699,7 @@ def error_inputs_binary_op_common_func(op_error_inputs_func = None):
                     op_kwargs={},
                     sample_name=op_info.name,
                 ),
-                op_error_type=(TypeError, ValueError, RuntimeError),
+                op_error_type=(TypeError, ValueError, RuntimeError, AttributeError),
                 op_error_info=f'left_python_scalar is not supported for {op_info.name}',
             )
         if not op_info.supports_right_python_scalar:
@@ -710,7 +710,7 @@ def error_inputs_binary_op_common_func(op_error_inputs_func = None):
                     op_kwargs={},
                     sample_name=op_info.name,
                 ),
-                op_error_type=(TypeError, ValueError, RuntimeError),
+                op_error_type=(TypeError, ValueError, RuntimeError, AttributeError),
                 op_error_info=f'right_python_scalar is not supported for {op_info.name}',
             )
         if not op_info.supports_both_python_scalar:
@@ -721,7 +721,7 @@ def error_inputs_binary_op_common_func(op_error_inputs_func = None):
                     op_kwargs={},
                     sample_name=op_info.name,
                 ),
-                op_error_type=(TypeError, ValueError, RuntimeError),
+                op_error_type=(TypeError, ValueError, RuntimeError, AttributeError),
                 op_error_info=f'both_python_scalar is not supported for {op_info.name}',
             )
 

@@ -21,6 +21,7 @@ from mindspore.ops.composite import base
 from mindspore.ops import functional as F
 from mindspore.ops.composite.multitype_ops._constexpr_utils import make_tensor, check_equal
 from mindspore.ops.auto_generate.gen_ops_prim import InplaceAddExt, InplaceAddsExt
+from mindspore.ops.auto_generate import add_ext_op, add_scalar_op
 from mindspore.common import CSRTensor, COOTensor
 from ...operations._sequence_ops import SequenceAdd
 
@@ -165,7 +166,7 @@ def _scalar_add_tensor(x, y):
     Returns:
         Tensor, has the same dtype as x.
     """
-    return F.add(x, y)
+    return add_scalar_op(y, x)
 
 
 @augassign_add.register("Tensor", "Number")
@@ -195,7 +196,7 @@ def _tensor_add_scalar(x, y):
     Returns:
         Tensor, has the same dtype as x.
     """
-    return F.add(x, y)
+    return add_scalar_op(x, y)
 
 
 @augassign_add.register("Tuple", "Tensor")
@@ -311,7 +312,7 @@ def _tensor_add_tensor(x, y):
     Returns:
         Tensor, has the same dtype as x.
     """
-    return F.add(x, y)
+    return add_ext_op(x, y)
 
 
 @augassign_add.register("RowTensor", "Tensor")

@@ -3,7 +3,6 @@ add_scalar:
   args:
     input:
       dtype: tensor
-      type_cast: number
     other:
       dtype: number
       disable_tensor_to_scalar: True
@@ -18,3 +17,5 @@ add_scalar:
   dispatch:
     enable: True
     Ascend: AddScalarAscend
+    CPU: AddScalarCPU
+    GPU: AddScalarGPU

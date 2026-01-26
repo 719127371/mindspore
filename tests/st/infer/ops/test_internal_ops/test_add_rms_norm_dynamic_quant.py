@@ -47,7 +47,7 @@ class AddRmsNormNet(nn.Cell):
 
     def construct(self, x1, x2, gamma):
         """construct"""
-        res = x1 + x2
+        res = ms.ops.add(x1, x2)
         hidden_states, _ = self.RmsNorm(res, gamma)
         out_shape = hidden_states.shape[:-1] + (self.shape[-1],)
         hidden_states = ops.reshape(hidden_states, (-1, self.shape[-1]))

@@ -29,7 +29,8 @@ def test_create_tensor():
     """
     def fn():
         a = Tensor([1, 2, 3])
-        return a + 1
+        # Note: `Tensor + Scalar` has been replaced by `AddScalar`.
+        return ms.ops.add(a, 1)
 
     context.set_context(mode=context.PYNATIVE_MODE)
 
@@ -71,7 +72,8 @@ def test_create_tensor_by_ms_api():
     """
     def fn():
         a = ms.tensor([1, 2, 3])
-        return a + 1
+        # Note: `Tensor + Scalar` has been replaced by `AddScalar`.
+        return ms.ops.add(a, 1)
 
     context.set_context(mode=context.PYNATIVE_MODE)
     expect = fn()

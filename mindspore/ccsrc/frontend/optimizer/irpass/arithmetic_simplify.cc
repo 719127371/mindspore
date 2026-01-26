@@ -111,10 +111,25 @@ AnfNodePtr ArithmeticSimplify::operator()(const OptimizerPtr &, const AnfNodePtr
     // Check if x and one_ have the same type, otherwise Mul(x, 1) cannot be simplified to x
     return HasSameTypeId(x.GetNode(node), one_.GetNode(node));
   };
+  auto IsAddByZeroTypeCompatible = [&node, &x](const AnfNodePtr &) {
+    // If the zero's type participates in promote, output dtype may differ from x.
+    // Only simplify when the output type is identical to x's type.
+    return HasSameTypeId(x.GetNode(node), node);
+  };
   MATCH_REPLACE_IF(node, PBinOperation(mindspore::prim::kPrimAdd, x.get_object(), zero_.get_object(), true), x,
                    x.CheckFunc(IsAddByZeroSimplifiable, node));  // Add by zero
 
   MATCH_REPLACE(node, PBinOperation(prim::kPrimScalarAdd, x, zero_scalar_, true), x);  // Scalar Add by zero
+  // AddExt/AddScalar/AddScalarTensor by zero (only when alpha is 1 to keep type-checking semantics unchanged).
+  MATCH_REPLACE_IF(node, PPrimitive(prim::kPrimAddExt, x.get_object(), zero_.get_object(), one_scalar_.get_object()), x,
+                   !zero_.CheckFunc(IsParam, node) && !IsRefTensorNode() &&
+                     x.CheckFunc(IsAddByZeroSimplifiable, node) && x.CheckFunc(IsAddByZeroTypeCompatible, node));
+  MATCH_REPLACE_IF(
+    node, PPrimitive(prim::kPrimAddScalar, x.get_object(), zero_scalar_.get_object(), one_scalar_.get_object()), x,
+    !IsRefTensorNode() && x.CheckFunc(IsAddByZeroTypeCompatible, node));
+  MATCH_REPLACE_IF(
+    node, PPrimitive(prim::kPrimAddScalarTensor, zero_scalar_.get_object(), x.get_object(), one_scalar_.get_object()),
+    x, !IsRefTensorNode() && x.CheckFunc(IsAddByZeroTypeCompatible, node));
   // Multiply by one
   MATCH_REPLACE_IF(node, PBinOperation(mindspore::prim::kPrimMul, x.get_object(), one_.get_object(), true),
                    any_const.WithValueOf(x),

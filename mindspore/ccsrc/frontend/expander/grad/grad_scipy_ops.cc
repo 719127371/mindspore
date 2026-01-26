@@ -139,8 +139,8 @@ REG_BPROP_BUILDER("Eigh").SetBody(BODYFUNC(ib) {
     // diff_inv equal diff / (diff * diff + epsilon)
     // f equal matrix_set_diag(diff_inv, F.zeros_like(w))
     auto diff = ib->Sub(ib->ExpandDims(out_0, kValueNeg2), ib->ExpandDims(out_0, kValueNeg1));
-    auto diff_inv =
-      ib->RealDiv(diff, ib->AddScalar(ib->Mul(diff, diff), ib->ValueByType(1e-20, ib->GetDtype(diff)), ib->Value(1)));
+    auto diff_inv = ib->RealDiv(
+      diff, ib->AddScalar(ib->Mul(diff, diff), ib->ValueByType(1e-20, ib->GetDtype(diff)), ib->Value<int64_t>(1)));
 
     auto f = ib->MatrixSetDiagV3(diff_inv, ib->ZerosLike(out_0), zero_tensor, MakeValue("RIGHT_LEFT"));
 

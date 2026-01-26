@@ -311,6 +311,196 @@ TEST_F(TestOptLib, test_elim_reduce_mean_shape_one) {
   ASSERT_TRUE(CheckOpt(before, after, patterns));
 }
 
+/// Feature: arithmetic_simplify(Add by zero) for AddScalar.
+/// Description: Verify AddScalar(x, 0, 1) can be eliminated to x when output dtype matches x dtype.
+/// Expectation: Graph is simplified to identity.
+TEST_F(TestOptLib, test_elim_add_scalar_by_zero) {
+  FuncGraphPtr before = getPyFun.CallAndParseRet("test_add_scalar_by_zero", "before_add_scalar");
+  FuncGraphPtr after = getPyFun.CallAndParseRet("test_add_scalar_by_zero", "after");
+  ASSERT_TRUE(before != nullptr);
+  ASSERT_TRUE(after != nullptr);
+
+  // Construct such case that output type is identical to x type.
+  std::vector<int64_t> shp = {2, 3};
+  tensor::TensorPtr x_tensor = tensor::from_spec(kFloat32->type_id(), shp, device::DeviceType::kCPU);
+  auto x_abs = x_tensor->ToAbstract();
+
+  // Set abstract for input and output node to satisfy type-compatibility checking in arithmetic_simplify.
+  auto cnode = before->output()->cast<CNodePtr>();
+  ASSERT_TRUE(cnode != nullptr);
+  auto x_node = cnode->input(1);
+  ASSERT_TRUE(x_node != nullptr);
+  x_node->set_abstract(x_abs);
+  cnode->set_abstract(x_abs);
+
+  auto after_x = after->output();
+  ASSERT_TRUE(after_x != nullptr);
+  after_x->set_abstract(x_abs);
+
+  auto patterns = std::vector<SubstitutionPtr>({irpass.arithmetic_simplify_});
+  ASSERT_TRUE(CheckOpt(before, after, patterns));
+}
+
+/// Feature: arithmetic_simplify(Add by zero) for AddScalarTensor.
+/// Description: Verify AddScalarTensor(0, x, 1) can be eliminated to x when output dtype matches x dtype.
+/// Expectation: Graph is simplified to identity.
+TEST_F(TestOptLib, test_elim_add_scalar_tensor_by_zero) {
+  FuncGraphPtr before = getPyFun.CallAndParseRet("test_add_scalar_by_zero", "before_add_scalar_tensor");
+  FuncGraphPtr after = getPyFun.CallAndParseRet("test_add_scalar_by_zero", "after");
+  ASSERT_TRUE(before != nullptr);
+  ASSERT_TRUE(after != nullptr);
+
+  // Construct such case that output type is identical to x type.
+  std::vector<int64_t> shp = {2, 3};
+  tensor::TensorPtr x_tensor = tensor::from_spec(kFloat32->type_id(), shp, device::DeviceType::kCPU);
+  auto x_abs = x_tensor->ToAbstract();
+
+  // Set abstract for input and output node to satisfy type-compatibility checking in arithmetic_simplify.
+  auto cnode = before->output()->cast<CNodePtr>();
+  ASSERT_TRUE(cnode != nullptr);
+  // AddScalarTensor(0, x, 1): x is input index 2.
+  auto x_node = cnode->input(2);
+  ASSERT_TRUE(x_node != nullptr);
+  x_node->set_abstract(x_abs);
+  cnode->set_abstract(x_abs);
+
+  auto after_x = after->output();
+  ASSERT_TRUE(after_x != nullptr);
+  after_x->set_abstract(x_abs);
+
+  auto patterns = std::vector<SubstitutionPtr>({irpass.arithmetic_simplify_});
+  ASSERT_TRUE(CheckOpt(before, after, patterns));
+}
+
+/// Feature: arithmetic_simplify(Add by zero) for AddExt.
+/// Description: Verify AddExt(x, 0, 1) can be eliminated to x when output dtype matches x dtype (float32 case).
+/// Expectation: Graph is simplified to identity.
+TEST_F(TestOptLib, test_elim_add_ext_by_zero_fp32) {
+  FuncGraphPtr before = getPyFun.CallAndParseRet("test_add_ext_by_zero", "before_add_ext");
+  FuncGraphPtr after = getPyFun.CallAndParseRet("test_add_ext_by_zero", "after");
+  ASSERT_TRUE(before != nullptr);
+  ASSERT_TRUE(after != nullptr);
+
+  // Construct such case that output type is identical to x type (float32).
+  std::vector<int64_t> shp = {2, 3};
+  tensor::TensorPtr x_tensor = tensor::from_spec(kFloat32->type_id(), shp, device::DeviceType::kCPU);
+  auto x_abs = x_tensor->ToAbstract();
+
+  auto cnode = before->output()->cast<CNodePtr>();
+  ASSERT_TRUE(cnode != nullptr);
+  // AddExt(x, zero, 1): x is input index 1.
+  auto x_node = cnode->input(1);
+  ASSERT_TRUE(x_node != nullptr);
+  x_node->set_abstract(x_abs);
+  cnode->set_abstract(x_abs);
+
+  auto after_x = after->output();
+  ASSERT_TRUE(after_x != nullptr);
+  after_x->set_abstract(x_abs);
+
+  auto patterns = std::vector<SubstitutionPtr>({irpass.arithmetic_simplify_});
+  ASSERT_TRUE(CheckOpt(before, after, patterns));
+}
+
+/// Feature: arithmetic_simplify(Add by zero) for AddScalar.
+/// Description: When output dtype differs from x dtype (simulated by abstract), AddScalar must NOT be eliminated.
+/// Expectation: Graph remains unchanged.
+TEST_F(TestOptLib, test_not_elim_add_scalar_by_zero_type_mismatch) {
+  FuncGraphPtr before = getPyFun.CallAndParseRet("test_add_scalar_by_zero", "before_add_scalar");
+  ASSERT_TRUE(before != nullptr);
+
+  // Simulate a case where zero participates in promote and output dtype differs from x dtype:
+  // x: int64 tensor, output: float32 tensor. In this case, AddScalar(x, 0, 1) must NOT be eliminated to x.
+  std::vector<int64_t> shp = {2, 3};
+  tensor::TensorPtr x_tensor = tensor::from_spec(kInt64->type_id(), shp, device::DeviceType::kCPU);
+  tensor::TensorPtr out_tensor = tensor::from_spec(kFloat32->type_id(), shp, device::DeviceType::kCPU);
+  auto x_abs = x_tensor->ToAbstract();
+  auto out_abs = out_tensor->ToAbstract();
+
+  auto cnode = before->output()->cast<CNodePtr>();
+  ASSERT_TRUE(cnode != nullptr);
+  auto x_node = cnode->input(1);
+  ASSERT_TRUE(x_node != nullptr);
+  x_node->set_abstract(x_abs);
+  cnode->set_abstract(out_abs);
+
+  auto patterns = std::vector<SubstitutionPtr>({irpass.arithmetic_simplify_});
+  // Expect no change after optimization.
+  ASSERT_TRUE(CheckOpt(before, before, patterns));
+}
+
+/// Feature: arithmetic_simplify(Add by zero) for AddScalarTensor.
+/// Description: When output dtype differs from x dtype (simulated by abstract), AddScalarTensor must NOT be eliminated.
+/// Expectation: Graph remains unchanged.
+TEST_F(TestOptLib, test_not_elim_add_scalar_tensor_by_zero_type_mismatch) {
+  FuncGraphPtr before = getPyFun.CallAndParseRet("test_add_scalar_by_zero", "before_add_scalar_tensor");
+  ASSERT_TRUE(before != nullptr);
+
+  // Simulate a case where zero participates in promote and output dtype differs from x dtype:
+  // x: int64 tensor, output: float32 tensor. In this case, AddScalarTensor(0, x, 1) must NOT be eliminated to x.
+  std::vector<int64_t> shp = {2, 3};
+  tensor::TensorPtr x_tensor = tensor::from_spec(kInt64->type_id(), shp, device::DeviceType::kCPU);
+  tensor::TensorPtr out_tensor = tensor::from_spec(kFloat32->type_id(), shp, device::DeviceType::kCPU);
+  auto x_abs = x_tensor->ToAbstract();
+  auto out_abs = out_tensor->ToAbstract();
+
+  auto cnode = before->output()->cast<CNodePtr>();
+  ASSERT_TRUE(cnode != nullptr);
+  // AddScalarTensor(0, x, 1): x is input index 2.
+  auto x_node = cnode->input(2);
+  ASSERT_TRUE(x_node != nullptr);
+  x_node->set_abstract(x_abs);
+  cnode->set_abstract(out_abs);
+
+  auto patterns = std::vector<SubstitutionPtr>({irpass.arithmetic_simplify_});
+  // Expect no change after optimization.
+  ASSERT_TRUE(CheckOpt(before, before, patterns));
+}
+
+/// Feature: arithmetic_simplify(Add by zero) for AddExt.
+/// Description: When output dtype differs from x dtype (simulated by abstract), AddExt must NOT be eliminated.
+/// Expectation: Graph remains unchanged.
+TEST_F(TestOptLib, test_not_elim_add_ext_by_zero_type_mismatch) {
+  FuncGraphPtr before = getPyFun.CallAndParseRet("test_add_ext_by_zero", "before_add_ext");
+  ASSERT_TRUE(before != nullptr);
+
+  // Simulate a case where output dtype differs from x dtype:
+  // x: int32 tensor, other: int32 tensor, output: float32 tensor.
+  // In this case, AddExt(x, 0, 1) must NOT be eliminated to x.
+  std::vector<int64_t> shp = {2, 3};
+  tensor::TensorPtr x_tensor = tensor::from_spec(kInt32->type_id(), shp, device::DeviceType::kCPU);
+  tensor::TensorPtr out_tensor = tensor::from_spec(kFloat32->type_id(), shp, device::DeviceType::kCPU);
+  auto x_abs = x_tensor->ToAbstract();
+  auto out_abs = out_tensor->ToAbstract();
+
+  auto cnode = before->output()->cast<CNodePtr>();
+  ASSERT_TRUE(cnode != nullptr);
+  auto x_node = cnode->input(1);
+  ASSERT_TRUE(x_node != nullptr);
+  x_node->set_abstract(x_abs);
+  cnode->set_abstract(out_abs);
+
+  auto patterns = std::vector<SubstitutionPtr>({irpass.arithmetic_simplify_});
+  ASSERT_TRUE(CheckOpt(before, before, patterns));
+}
+
+/// Feature: arithmetic_simplify(Add by zero) for AddExt/AddScalar/AddScalarTensor.
+/// Description: Verify the "by zero" elimination does NOT apply when alpha != 1.
+/// Expectation: Graph remains unchanged for all three primitives.
+TEST_F(TestOptLib, test_not_elim_add_by_zero_alpha_not_one) {
+  FuncGraphPtr b1 = getPyFun.CallAndParseRet("test_add_by_zero_alpha_not_one", "before_add_ext_alpha_2");
+  FuncGraphPtr b2 = getPyFun.CallAndParseRet("test_add_by_zero_alpha_not_one", "before_add_scalar_alpha_2");
+  FuncGraphPtr b3 = getPyFun.CallAndParseRet("test_add_by_zero_alpha_not_one", "before_add_scalar_tensor_alpha_2");
+  ASSERT_TRUE(b1 != nullptr);
+  ASSERT_TRUE(b2 != nullptr);
+  ASSERT_TRUE(b3 != nullptr);
+
+  auto patterns = std::vector<SubstitutionPtr>({irpass.arithmetic_simplify_});
+  ASSERT_TRUE(CheckOpt(b1, b1, patterns));
+  ASSERT_TRUE(CheckOpt(b2, b2, patterns));
+  ASSERT_TRUE(CheckOpt(b3, b3, patterns));
+}
+
 TEST_F(TestOptLib, test_elim_all_shape_one) {
   FuncGraphPtr before = getPyFun.CallAndParseRet("test_elim_all_shape_one", "before");
   FuncGraphPtr after = getPyFun.CallAndParseRet("test_elim_all_shape_one", "after");

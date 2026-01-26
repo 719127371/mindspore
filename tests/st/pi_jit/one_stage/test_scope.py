@@ -48,7 +48,7 @@ def test_scope_with_single_net():
     input_x = Tensor([1, 2, 3])
     input_y = Tensor([2, 3, 4])
     net = Net()
-    expect_dict = {"Default/Add-op": 1, "Default/Return-op0": 1}
+    expect_dict = {"Default/AddExt-op": 1, "Default/Return-op0": 1}
     check_scope_info_no_break(net, (input_x, input_y), expect_dict, "./test_scope_with_single_net")
 
 
@@ -78,7 +78,7 @@ def test_scope_with_nested_net():
     input_x = Tensor([1, 2, 3])
     input_y = Tensor([2, 3, 4])
     net = Net()
-    expect_dict = {"Default/Add-op": 2, "Default/inner_net-InnerNet/Sub-op0": 1}
+    expect_dict = {"Default/AddExt-op": 2, "Default/inner_net-InnerNet/Sub-op0": 1}
     check_scope_info_no_break(net, (input_x, input_y), expect_dict, "./test_scope_with_nested_net")
 
 
@@ -101,7 +101,7 @@ def test_scope_with_single_net_with_break():
     input_x = Tensor([1, 2, 3])
     input_y = Tensor([2, 3, 4])
     net = Net()
-    expect_dict = {"Default/Add-op": 1, "Default/Sub-op0": 1}
+    expect_dict = {"Default/AddExt-op": 1, "Default/Sub-op0": 1}
     check_scope_info_with_break(net, (input_x, input_y), expect_dict, 2, "./test_scope_with_single_net_with_break")
 
 
@@ -134,7 +134,7 @@ def test_scope_with_nest_net_with_break():
     input_x = Tensor([1, 2, 3])
     input_y = Tensor([2, 3, 4])
     net = Net()
-    expect_dict = {"Default/Add-op": 2, "Default/inner_net-InnerNet/Sub-op0": 1}
+    expect_dict = {"Default/AddExt-op": 2, "Default/inner_net-InnerNet/Sub-op0": 1}
     check_scope_info_with_break(net, (input_x, input_y), expect_dict, 2, "./test_scope_with_nest_net_with_break")
 
 
@@ -142,7 +142,7 @@ def test_scope_with_nest_net_with_break():
 def test_scope_info_cell_with_debug_info():
     """
     Feature: PIJit enable scope info and debug info in IR.
-    Description: Test Cell generates debug info and scope info, IR contains "Default/Add-op0", "Default/Return-op0" scope info and "ret = x + y" debug info.
+    Description: Test Cell generates debug info and scope info, IR contains "Default/AddExt-op0", "Default/Return-op0" scope info and "ret = x + y" debug info.
     Expectation: No exception, the IR should have both debug info and scope info generated.
     Migrated from: test_parse_pijit_debug_scope_info.py::test_pijit_debug_scope_info_003
     """
@@ -155,7 +155,7 @@ def test_scope_info_cell_with_debug_info():
     net = Net()
     input_np1 = Tensor([[1, 2], [3, 4]])
     input_np2 = Tensor([[6, 7], [8, 9]])
-    expect_scope_info_dict = {"Default/Add-op0": 1, "Default/Return-op0": 1, "ret = x + y": 1}
+    expect_scope_info_dict = {"Default/AddExt-op0": 1, "Default/Return-op0": 1, "ret = x + y": 1}
 
     check_scope_info_no_break(net, (input_np1, input_np2), expect_scope_info_dict, "./test_scope_info_cell_with_debug_info")
 
@@ -164,7 +164,7 @@ def test_scope_info_cell_with_debug_info():
 def test_scope_info_cell_with_graph_break():
     """
     Feature: PIJit enable scope info in IR.
-    Description: Test Cell with graph break, IR generates scope info with "Default/Add-op0" and "Default/Return-op0" scope info.
+    Description: Test Cell with graph break, IR generates scope info with "Default/AddExt-op0" and "Default/Return-op0" scope info.
     Expectation: No exception, the IR should have scope info generated.
     Migrated from: test_parse_pijit_debug_scope_info.py::test_pijit_debug_scope_info_004
     """
@@ -177,5 +177,5 @@ def test_scope_info_cell_with_graph_break():
     net = Net()
     input_np1 = Tensor([[1, 2], [3, 4]])
     input_np2 = Tensor([[6, 7], [8, 9]])
-    expect_scope_info_dict = {"Default/Add-op0": 1, "Default/Return-op0": 1}
+    expect_scope_info_dict = {"Default/AddExt-op0": 1, "Default/Return-op0": 1}
     check_scope_info_no_break(net, (input_np1, input_np2), expect_scope_info_dict, "./test_scope_info_cell_with_graph_break")

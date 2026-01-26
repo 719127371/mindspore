@@ -24,6 +24,7 @@ mindspore/mindspore/core/ir/dtype_extends.cc:mindspore::UnitSizeInBytes
 mindspore/mindspore/ccsrc/frontend/optimizer/irpass.cc:mindspore::opt::irpass::OptimizeIRPassLib::OptimizeIRPassLib
 mindspore/mindspore/ccsrc/frontend/optimizer/ad/dfunctor.cc:mindspore::ad::DFunctor::BackPropagate
 mindspore/mindspore/ccsrc/frontend/optimizer/ad/dfunctor.cc:mindspore::ad::DFunctor::MapValueObject
+mindspore/mindspore/ccsrc/frontend/optimizer/irpass/arithmetic_simplify.cc:mindspore::opt::irpass::ArithmeticSimplify::operator ( )
 mindspore/mindspore/ccsrc/frontend/parallel/ops_info/gather_v2_p_info.cc:mindspore::parallel::GatherV2PInfo::CheckStrategy
 mindspore/mindspore/ccsrc/runtime/device/device_address_utils.cc:mindspore::runtime::DeviceAddressUtils::CreateParameterDeviceAddress
 mindspore/mindspore/ccsrc/runtime/device/device_address_utils.cc:mindspore::runtime::DeviceAddressUtils::CreateKernelOutputDeviceAddress

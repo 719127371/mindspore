@@ -23,12 +23,13 @@ from tests.st.ops.share._op_info.op_database import get_op_info, binary_op_db, b
 ops_params_dict = {
     'test_binary_op_reference_forward' : (['pynative'], binary_op_db),
     'test_binary_op_reference_backward' : (['pynative'], binary_op_db),
-    'test_binary_op_type_promotion': (['pynative'], ['mint.add', 'mint.sub']),
+    'test_binary_op_type_promotion': (['pynative', 'kbk', 'ge'], ['mint.add', 'mint.sub', 'Tensor.add', '+']),
+    'test_binary_op_promotetype': (['pynative', 'kbk', 'ge'], ['mint.add', 'Tensor.add', '+']),
     'test_binary_op_reference_forward_kbk' : (['kbk'], binary_op_kbk_db),
     'test_binary_op_reference_backward_kbk' : (['kbk'], binary_op_kbk_db),
     'test_binary_op_dynamic_forward': (['kbk'], binary_op_kbk_db),
     'test_binary_op_dynamic_backward': (['kbk'], binary_op_kbk_db),
-    'test_binary_op_error': (['pynative', 'kbk'], binary_op_error_db),
+    'test_binary_op_error': (['pynative', 'kbk', 'ge'], binary_op_error_db),
 }
 
 @arg_mark(plat_marks=['platform_ascend'],
@@ -129,6 +130,26 @@ def test_binary_op_type_promotion(mode, op_info):
     fact.set_context_mode(mode=mode)
     fact.test_binary_op_tensor_type_promotion()
     fact.test_binary_op_scalar_type_promotion()
+
+
+@arg_mark(plat_marks=['platform_ascend'],
+          level_mark='level0',
+          card_mark='onecard',
+          essential_mark='essential',
+          mem_peak=2048.01)
+@pytest.mark.parametrize("mode", ops_params_dict['test_binary_op_promotetype'][0])
+@pytest.mark.parametrize("op_info", ops_params_dict['test_binary_op_promotetype'][1])
+def test_binary_op_promotetype(mode, op_info):
+    '''
+    Feature: Binary operations
+    Description: Verify binary symbol or operator dtype promotion against Benchmark.
+    Expectation: MindSpore matches expected promote dtype.
+    '''
+    fact = BinaryOpsFactory(
+        op_info=get_op_info(op_info),
+    )
+    fact.set_context_mode(mode=mode)
+    fact.test_binary_op_promotetype()
 
 
 @arg_mark(plat_marks=['platform_ascend'],

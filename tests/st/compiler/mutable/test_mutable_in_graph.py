@@ -1194,9 +1194,10 @@ def test_grad_const_tuple_any_to_mutable():
             gradient_function = self.grad_op(self.net)
             return gradient_function(self.x)
 
-
+    # - Legacy lowering: Add(Tensor, ScalarToTensor(Scalar)); the Scalar participates in the graph and has gradients.
+    # - Current lowering: Tensor + Scalar is lowered to AddScalar; the Scalar is treated as an attribute and has no gradients.
     expect = [np.array([[1.4100001, 1.5999999, 6.6],
-                        [1.4100001, 1.5999999, 6.6]]).astype(np.float32), 6, [0, 6, 0],
+                        [1.4100001, 1.5999999, 6.6]]).astype(np.float32), 0, [0, 0, 0],
               (0, np.array([[1.7, 1.7, 1.7],
                             [1.9, 1.9, 1.9],
                             [1.5, 1.5, 1.5]]).astype(np.float32))]
@@ -1262,8 +1263,10 @@ def test_grad_const_list_any_to_mutable():
             return gradient_function(self.x)
 
 
+    # - Legacy lowering: Add(Tensor, ScalarToTensor(Scalar)); the Scalar participates in the graph and has gradients.
+    # - Current lowering: Tensor + Scalar is lowered to AddScalar; the Scalar is treated as an attribute and has no gradients.
     expect = [np.array([[1.4100001, 1.5999999, 6.6],
-                        [1.4100001, 1.5999999, 6.6]]).astype(np.float32), 6, [0, 6, 0],
+                        [1.4100001, 1.5999999, 6.6]]).astype(np.float32), 0, [0, 0, 0],
               (0, np.array([[1.7, 1.7, 1.7],
                             [1.9, 1.9, 1.9],
                             [1.5, 1.5, 1.5]]).astype(np.float32))]
@@ -1320,8 +1323,10 @@ def test_grad_const_tuple_or_list_any_arg_to_mutable():
             gradient_function = self.grad_op(self.net)
             return gradient_function(x)
 
+    # - Legacy lowering: Add(Tensor, ScalarToTensor(Scalar)); the Scalar participates in the graph and has gradients.
+    # - Current lowering: Tensor + Scalar is lowered to AddScalar; the Scalar is treated as an attribute and has no gradients.
     expect = [np.array([[1.4100001, 1.5999999, 6.6],
-                        [1.4100001, 1.5999999, 6.6]]).astype(np.float32), 6, [0, 6, 0],
+                        [1.4100001, 1.5999999, 6.6]]).astype(np.float32), 0, [0, 0, 0],
               (0, np.array([[1.7, 1.7, 1.7],
                             [1.9, 1.9, 1.9],
                             [1.5, 1.5, 1.5]]).astype(np.float32))]
@@ -1409,8 +1414,10 @@ def test_grad_const_dict_any_to_mutable():
             gradient_function = self.grad_op(self.net)
             return gradient_function(self.x)
 
+    # - Legacy lowering: Add(Tensor, ScalarToTensor(Scalar)); the Scalar participates in the graph and has gradients.
+    # - Current lowering: Tensor + Scalar is lowered to AddScalar; the Scalar is treated as an attribute and has no gradients.
     expect = (np.array([[1.4100001, 1.5999999, 6.6],
-                        [1.4100001, 1.5999999, 6.6]]).astype(np.float32), 6, [0, 6, 0],
+                        [1.4100001, 1.5999999, 6.6]]).astype(np.float32), 0, [0, 0, 0],
               (0, np.array([[1.7, 1.7, 1.7],
                             [1.9, 1.9, 1.9],
                             [1.5, 1.5, 1.5]]).astype(np.float32)))
@@ -1468,8 +1475,10 @@ def test_grad_const_dict_any_arg_to_mutable():
             gradient_function = self.grad_op(self.net)
             return gradient_function(x)
 
+    # - Legacy lowering: Add(Tensor, ScalarToTensor(Scalar)); the Scalar participates in the graph and has gradients.
+    # - Current lowering: Tensor + Scalar is lowered to AddScalar; the Scalar is treated as an attribute and has no gradients.
     expect = (np.array([[1.4100001, 1.5999999, 6.6],
-                        [1.4100001, 1.5999999, 6.6]]).astype(np.float32), 6, [0, 6, 0],
+                        [1.4100001, 1.5999999, 6.6]]).astype(np.float32), 0, [0, 0, 0],
               (0, np.array([[1.7, 1.7, 1.7],
                             [1.9, 1.9, 1.9],
                             [1.5, 1.5, 1.5]]).astype(np.float32)))
@@ -1544,10 +1553,12 @@ def test_grad_const_dict_any_to_mutable_with_fallback():
             gradient_function = self.grad_op(self.net)
             return gradient_function(self.x)
 
+    # - Legacy lowering: Add(Tensor, ScalarToTensor(Scalar)); the Scalar participates in the graph and has gradients.
+    # - Current lowering: Tensor + Scalar is lowered to AddScalar; the Scalar is treated as an attribute and has no gradients.
     expect = {'a': np.array([[1.4100001, 1.5999999, 6.6],
                              [1.4100001, 1.5999999, 6.6]]).astype(np.float32),
-              'b': 6,
-              'c': [0, 6, 0],
+              'b': 0,
+              'c': [0, 0, 0],
               'd': (0, np.array([[1.7, 1.7, 1.7],
                                  [1.9, 1.9, 1.9],
                                  [1.5, 1.5, 1.5]]).astype(np.float32))}
@@ -1604,10 +1615,12 @@ def test_grad_const_dict_any_arg_to_mutable_with_fallback():
             gradient_function = self.grad_op(self.net)
             return gradient_function(x)
 
+    # - Legacy lowering: Add(Tensor, ScalarToTensor(Scalar)); the Scalar participates in the graph and has gradients.
+    # - Current lowering: Tensor + Scalar is lowered to AddScalar; the Scalar is treated as an attribute and has no gradients.
     expect = {'a': np.array([[1.4100001, 1.5999999, 6.6],
                              [1.4100001, 1.5999999, 6.6]]).astype(np.float32),
-              'b': 6,
-              'c': [0, 6, 0],
+              'b': 0,
+              'c': [0, 0, 0],
               'd': (0, np.array([[1.7, 1.7, 1.7],
                                  [1.9, 1.9, 1.9],
                                  [1.5, 1.5, 1.5]]).astype(np.float32))}

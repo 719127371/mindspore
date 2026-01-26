@@ -2452,9 +2452,9 @@ REG_BPROP_BUILDER("SoftplusGrad").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {
   auto ddy = dy->need_compute_grad_out() ? ib->Emit("SoftplusGrad", {dout, x}) : ib->OutZeros(dy);
   auto d2x =
     x->need_compute_grad_out()
-      ? ib->Div(ib->Mul(dout, dy),
-                ib->Add(ib->AddScalar(ib->Exp(x), ib->ValueByType(kConstNumberTwo, ib->GetDtype(dy)), ib->Value(1)),
-                        ib->Exp(-x)))
+      ? ib->Div(ib->Mul(dout, dy), ib->Add(ib->AddScalar(ib->Exp(x), ib->ValueByType(kConstNumberTwo, ib->GetDtype(dy)),
+                                                         ib->Value<int64_t>(1)),
+                                           ib->Exp(-x)))
       : ib->OutZeros(x);
   return {ddy, d2x};
 });
@@ -2462,9 +2462,9 @@ REG_BPROP_BUILDER("SoftplusGrad").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {
 REG_BPROP_BUILDER("Softsign").SetUnusedInputs({i1}).SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);
   const auto &dout = ib->GetInput(i2);
-  auto dx =
-    ib->Mul(dout, ib->Div(ib->Tensor(1, ib->GetDtype(x)),
-                          ib->Square(ib->AddScalar(ib->Abs(x), ib->ValueByType(1, ib->GetDtype(x)), ib->Value(1)))));
+  auto dx = ib->Mul(
+    dout, ib->Div(ib->Tensor(1, ib->GetDtype(x)),
+                  ib->Square(ib->AddScalar(ib->Abs(x), ib->ValueByType(1, ib->GetDtype(x)), ib->Value<int64_t>(1)))));
   return {dx};
 });
 
@@ -3118,7 +3118,7 @@ REG_BPROP_BUILDER("CeLU").SetBody(BODYFUNC(ib) {
 
   auto dx = ib->Mul(dout, ib->Select(greater, ib->Fill(1.0, ib->Shape(x), x_dtype->type_id()),
                                      ib->AddScalar((ib->RealDiv(out, ib->Tensor(alpha_value, x_dtype))),
-                                                   ib->ValueByType(1.0, x_dtype), ib->Value(1))));
+                                                   ib->ValueByType(1.0, x_dtype), ib->Value<int64_t>(1))));
   return {dx, ib->OutZeros(alpha)};
 });
 

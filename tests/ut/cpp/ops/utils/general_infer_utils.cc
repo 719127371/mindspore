@@ -49,6 +49,13 @@ static AbstractBasePtr MakeAbstract(const ShapeVector &shape, const TypeId type,
     return std::make_shared<abstract::AbstractNone>();
   }
   if (shape.empty() && value != nullptr && value != kValueAny) {
+    // ShapeVector{} is ambiguous: it may represent a scalar VALUE or a 0-d Tensor.
+    // If a Tensor value is provided, build an AbstractTensor (0-d) rather than AbstractScalar.
+    if (value->isa<tensor::Tensor>()) {
+      auto abs = abstract::MakeAbstract(shape, type);
+      abs->set_value(value);
+      return abs;
+    }
     return std::make_shared<abstract::AbstractScalar>(value);
   }
   auto abs = abstract::MakeAbstract(shape, type);

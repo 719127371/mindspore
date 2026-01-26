@@ -22,13 +22,13 @@ from mindspore import dtype as mstype
 from mindspore._c_expression import TensorPy as Tensor_
 from mindspore.common import mutable
 from mindspore.common.generator import default_generator
-import mindspore.graph._utils.monad as monad
+import mindspore.graph._utils.monad as monad  # pylint: disable=R0402
 from mindspore.common.sparse_tensor import RowTensorInner
 from mindspore.ops.composite.base import _append, _insert, _pop, _list_clear, _reverse, \
     _extend, _dict_setitem, _dict_clear, _haskey, _update, _fromkeys
 from mindspore.ops.operations._sequence_ops import TensorToTuple
 from mindspore.ops.auto_generate import trace_v2_op, inplace_addmm_op, inplace_index_put_op, inplace_normal_op, \
-    inplace_index_add_op, inplace_sign_op, muls_op, mul_op
+    inplace_index_add_op, inplace_sign_op, muls_op, mul_op, add_ext_op, add_scalar_op
 from mindspore.ops.auto_generate import inplace_copy_op, inplace_uniform_op, inplace_erfinv_op
 from mindspore.ops.auto_generate import inplace_scatter_add as inplace_scatter_add_
 from mindspore.ops.auto_generate import inplace_exponential_op
@@ -3892,7 +3892,9 @@ def add(input, other):
     r"""
     Computes the element-wise addition of input tensors.
     """
-    return F.add(input, other)
+    if isinstance(input, Tensor) and isinstance(other, (int, float, bool)):
+        return add_scalar_op(input, other)
+    return add_ext_op(input, other)
 
 
 def addr(x, vec1, vec2, beta=1, alpha=1):

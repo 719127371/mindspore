@@ -1,0 +1,21 @@
+#operator add_scalar_tensor
+add_scalar_tensor:
+  args:
+    input:
+      dtype: number
+      disable_tensor_to_scalar: True
+    other:
+      dtype: tensor
+    alpha:
+      dtype: number
+      default: 1
+  returns:
+    output:
+      dtype: tensor
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: AddScalarTensorAscend
+    CPU: AddScalarTensorCPU
+    GPU: AddScalarTensorGPU
