@@ -112,6 +112,8 @@ mindspore/mindspore/python/mindspore/ops_generate/gen_pyboost_func.py:generate_p
 mindspore/mindspore/python/mindspore/train/serialization.py:_exec_save
 mindspore/mindspore/python/mindspore/train/serialization.py:save_checkpoint
 mindspore/mindspore/python/mindspore/train/serialization.py:_load_into_param_dict
+mindspore/mindspore/python/mindspore/parallel/checkpoint_transform.py:transform_checkpoint_by_rank
+mindspore/mindspore/python/mindspore/parallel/transform_safetensors.py:_load_parallel_checkpoint
 mindspore/mindspore/python/mindspore/parallel/transform_safetensors.py:_transform_safetensors_single
 mindspore/mindspore/python/mindspore/parallel/transform_safetensors.py:_transform_parallel_safetensor
 mindspore/mindspore/python/mindspore/parallel/transform_safetensors.py:unified_safetensors

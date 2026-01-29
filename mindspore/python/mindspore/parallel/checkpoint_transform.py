@@ -13,6 +13,7 @@
 # limitations under the License.
 # ============================================================================
 """Transform distributed checkpoint"""
+#pylint:disable=C0209, C2801, E0606, W0622, W1309, C0103
 from __future__ import absolute_import
 
 import os
@@ -20,6 +21,7 @@ import glob
 import copy
 from multiprocessing import Pool
 from collections import defaultdict
+import threading
 import numpy as np
 import mindspore as ms
 from mindspore import log as logger
@@ -166,7 +168,7 @@ def merge_sliced_parameter(sliced_parameters, strategy=None):
     sliced_data = []
     for parameter in sliced_parameters:
         if parameter.data.dtype == mstype.bfloat16:
-            from mindspore.ops import Cast
+            from mindspore.ops import Cast #pylint: disable = C0415
             cpu_cast = Cast().set_device("CPU")
             sliced_data.append(cpu_cast(parameter.data, mstype.float32).asnumpy())
         else:
@@ -420,8 +422,12 @@ def transform_checkpoint_by_rank(rank_id, checkpoint_files_map, save_checkpoint_
                                                                                                    is not None else 1
     origin_dst_strategy_list = _extract_layout_map(dst_strategy_file)
     origin_src_strategy_list = _extract_layout_map(src_strategy_file)
+    from mindspore.common.memory_snapshot import PerceptionManager #pylint:disable=C0415
     for rank, file_name in checkpoint_files_map.items():
-        ckpt_dict = ms.load_checkpoint(file_name)
+        if PerceptionManager.has_instance() is not None:
+            ckpt_dict = ms.load_checkpoint(file_name, specified_rank_id=rank)
+        else:
+            ckpt_dict = ms.load_checkpoint(file_name)
         for param_name, param in ckpt_dict.items():
             # cut the parameter not in the pipeline stage.
             if _parameter_not_in_local_stage(param_name, origin_src_strategy_list, src_strategy_list) \
@@ -434,10 +440,18 @@ def transform_checkpoint_by_rank(rank_id, checkpoint_files_map, save_checkpoint_
             param_total_dict[param_name][src_rank] = param.data.asnumpy()
             param_attr_dict[param_name][src_rank] = (param.requires_grad, param.layerwise_parallel)
     local_rank_id = rank_id % dst_stage_device_num
+
+    if PerceptionManager.has_instance() is not None:
+        threading.Thread(target=unlink_original_by_dependency, args=(rank_id, src_strategy_file,
+                                                                     dst_strategy_file)).start()
+
     transform_param_list = _transform_parallel_checkpoint(local_rank_id, param_total_dict,
                                                           param_attr_dict, src_strategy_list, dst_strategy_list,
                                                           param_type_dict)
-    ms.save_checkpoint(transform_param_list, save_checkpoint_file_name)
+    if PerceptionManager.has_instance() is not None:
+        ms.save_checkpoint(transform_param_list, save_checkpoint_file_name, specified_rank_id=rank_id)
+    else:
+        ms.save_checkpoint(transform_param_list, save_checkpoint_file_name)
 
 
 def _transform_checkpoint_by_stage(src_checkpoints_dir, dst_checkpoints_dir, ckpt_prefix, src_strategy_file,
@@ -801,7 +815,7 @@ def sync_pipeline_shared_parameters(net):
 
     layout_dict = net.parameter_layout_dict
     if (_is_in_auto_parallel_mode() or (type(parallel_net).__name__ == 'AutoParallel')) and not layout_dict:
-        from mindspore.common.api import _get_parameter_layout
+        from mindspore.common.api import _get_parameter_layout#pylint:disable=C0415
         layout_dict = _get_parameter_layout()
 
     # switch to standalone mode
@@ -1245,7 +1259,7 @@ def load_distributed_checkpoint(network, checkpoint_filenames=None, predict_stra
                 param_index.sort()
                 for rank_num in param_index:
                     if param_total_dict[param.name][rank_num].data.dtype == mstype.bfloat16:
-                        from mindspore.ops import Cast
+                        from mindspore.ops import Cast #pylint: disable=C0415
                         cpu_cast = Cast().set_device("CPU")
                         param_stride.append(
                             cpu_cast(param_total_dict[param.name][rank_num].data, mstype.float32).asnumpy())
@@ -1266,7 +1280,7 @@ def load_distributed_checkpoint(network, checkpoint_filenames=None, predict_stra
         opt_shard_group = predict_strategy[param.name][5] if predict_strategy else None
         if opt_shard_group:
             if split_param.data.dtype == mstype.bfloat16:
-                from mindspore.ops import Cast
+                from mindspore.ops import Cast #pylint: disable=C0415
                 cpu_cast = Cast().set_device("CPU")
                 data = cpu_cast(split_param.data, mstype.float32).asnumpy()
             else:
@@ -1333,3 +1347,40 @@ def restore_group_info_list(group_info_file_name):
         raise ValueError("For 'restore_group_info_list', the group information file should not be empty.")
 
     return _restore_group_info_list(group_info_file_name)
+
+
+def unlink_original_by_dependency(dst_rank_id, src_strategy_file, dst_strategy_file):
+    """Clean up unused original or backup shared memory after transform."""
+    from mindspore.common.memory_snapshot import transformer_get_backup_rank_id, unlink_backup_shared_memory, \
+        unlink_original_shared_memory #pylint: disable = C0415
+    world_size = get_group_size()
+    local_rank = 8
+    cur_rank = get_rank()
+    cur_node = cur_rank // local_rank
+    global_deps = {}
+    for i in range(0, world_size):
+        src_rank_list = rank_list_for_transform(i, src_strategy_file, dst_strategy_file)
+        trans_src_rank_list = []
+        for src_rank in src_rank_list:
+            if (src_rank // local_rank) == (i // local_rank):
+                trans_src_rank_list.append(str(src_rank))
+            else:
+                backup_of_src_rank = transformer_get_backup_rank_id(src_rank, True)
+                if (backup_of_src_rank // local_rank) == (i // local_rank):
+                    trans_src_rank_list.append(str(backup_of_src_rank) + '_')
+                else:
+                    trans_src_rank_list.append(str(src_rank))
+        global_deps[i] = trans_src_rank_list
+
+    trans_old_rank_list = global_deps[dst_rank_id]
+
+    for old_rank in trans_old_rank_list:
+        for i in range(0, world_size):
+            if not os.path.exists(os.path.join("/dev/shm", f"transformed_memory_cache_{i}")) and i != dst_rank_id:
+                if old_rank in global_deps[i]:
+                    break
+        else:
+            if old_rank[-1] == "_":
+                unlink_backup_shared_memory(int(old_rank[:-1]))
+            elif int(old_rank) // local_rank == cur_node:
+                unlink_original_shared_memory(int(old_rank))

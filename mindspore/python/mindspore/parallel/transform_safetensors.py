@@ -13,6 +13,7 @@
 # limitations under the License.
 # ============================================================================
 """Transform distributed safetensors"""
+# pylint:disable=C0103,R1721,W0613,W0707,R1732,C0209,R1735,R1702,W0622,W1309,W1514,W0212
 from __future__ import absolute_import
 
 import copy
@@ -24,12 +25,14 @@ import json
 import re
 import mmap
 import stat
+import struct
 from collections import defaultdict, OrderedDict
+from multiprocessing import shared_memory, resource_tracker
 
 import time
 import multiprocessing as mp
 
-from safetensors.numpy import save_file, load_file
+from safetensors.numpy import save_file, load_file, save
 import psutil
 import numpy as np
 
@@ -48,10 +51,13 @@ from mindspore.parallel._tensor import _get_tensor_strategy, _construct_from_to_
 from mindspore.parallel._parallel_serialization import _build_searched_strategy, _load_protobuf_strategy, \
     _convert_to_list
 from mindspore.common import dtype as mstype
+from mindspore.communication.management import get_group_size
 
 safetensors_to_mstype = {'Int4': mstype.qint4x2}
 
 MAX_HEADER_SIZE = 100 * 1000 * 1000
+
+_SHM_READER_CACHE = {}
 
 dtype_size = {
     "BOOL": 1,
@@ -215,7 +221,7 @@ class PySafeSlice:
     def dtype(self):
         """Get dtype by numpy_dtype"""
         if self.info["dtype"] == "BF16":
-            from mindspore.common import np_dtype
+            from mindspore.common import np_dtype#pylint:disable=C0415
             if not np_dtype.np_dtype_valid(True):
                 raise TypeError(
                     "The Numpy bfloat16 data type is not supported now, please ensure that the current "
@@ -586,8 +592,9 @@ def _transform_safetensors_single(needed_rank_list_map, all_safetensor_files_map
     """
     io_cost_time = 0
     meta_data = {"format": "ms"}
+    from mindspore.common.memory_snapshot import PerceptionManager #pylint:disable=C0415
     if src_strategy_file is not None:
-        from mindspore.train._utils import get_parameter_redundancy
+        from mindspore.train._utils import get_parameter_redundancy #pylint:disable=C0415
         redundancy_dict_tmp = get_parameter_redundancy(src_strategy_file, initial_rank=0)
         redundancy_dict = {}
         device_num = 0
@@ -604,16 +611,29 @@ def _transform_safetensors_single(needed_rank_list_map, all_safetensor_files_map
             redundancy_dict[origin_param_name] = redundancy_new
         file_dict = {}
         single_param_dict = {}
-        for file_id, _ in all_safetensor_files_map.items():
-            f = _fast_safe_open(all_safetensor_files_map.get(file_id), framework="np")
-            file_dict[file_id] = f
-            for param_name in f.keys():
-                if param_name not in single_param_dict.keys():
-                    single_param_dict[param_name] = {file_id}
-                else:
-                    single_param_dict[param_name].add(file_id)
-            if f.metadata() is not None:
-                meta_data.update(f.metadata())
+        if PerceptionManager.has_instance() is not None:
+            all_rank_num = get_group_size()
+            for rank_id in range(all_rank_num):
+                reader = _get_reader_through_retrieval(rank_id, is_decide=True)
+                file_dict[rank_id] = reader
+                for param_name in reader.keys():
+                    if param_name not in single_param_dict.keys(): # pylint:disable=C0201
+                        single_param_dict[param_name] = {rank_id}
+                    else:
+                        single_param_dict[param_name].add(rank_id)
+                if reader.metadata() is not None:
+                    meta_data.update(reader.metadata())
+        else:
+            for file_id, _ in all_safetensor_files_map.items():
+                f = _fast_safe_open(all_safetensor_files_map.get(file_id), framework="np")
+                file_dict[file_id] = f
+                for param_name in f.keys():
+                    if param_name not in single_param_dict.keys():# pylint:disable=C0201
+                        single_param_dict[param_name] = {file_id}
+                    else:
+                        single_param_dict[param_name].add(file_id)
+                if f.metadata() is not None:
+                    meta_data.update(f.metadata())
     src_strategy_list_keys = _convert_to_list(src_strategy_dict).keys() if src_strategy_dict else []
     dst_strategy_list_keys = _convert_to_list(dst_strategy_dict).keys() if dst_strategy_dict else []
     for needed_rank_list_key, transform_rank_list in needed_rank_list_map.items():
@@ -629,22 +649,23 @@ def _transform_safetensors_single(needed_rank_list_map, all_safetensor_files_map
                                                               device_num, choice_func)
                     io_cost_time += io_time
                 else:
-                    with _fast_safe_open(all_safetensor_files_map.get(int(needed_rank)), framework="np") as f:
+                    if PerceptionManager.has_instance() is not None:
+                        reader = _get_reader_through_retrieval(int(needed_rank), is_decide=True)
                         if not unified_flag:
-                            all_param_name_set = set(f.keys())
+                            all_param_name_set = set(reader.keys())
                             src_param_name_set = set(src_strategy_list_keys)
                             dst_param_name_set = set(dst_strategy_list_keys)
                             hyper_param_set = all_param_name_set - (src_param_name_set & dst_param_name_set)
                             pipe_param_list.extend(list(hyper_param_set))
-                        if f.metadata() is not None:
-                            meta_data.update(f.metadata())
+                        if reader.metadata() is not None:
+                            meta_data.update(reader.metadata())
                         io_time = 0
                         for param_name in pipe_param_list:
-                            if param_name not in f.keys():
+                            if param_name not in reader.keys():
                                 # param not in ckpt file, check reason
                                 continue
                             start_time = time.time()
-                            output = f.get_tensor(param_name)
+                            output = reader.get_tensor(param_name)
                             end_time = time.time()
                             cost_time = end_time - start_time
                             io_time += cost_time
@@ -655,8 +676,37 @@ def _transform_safetensors_single(needed_rank_list_map, all_safetensor_files_map
                                     continue
                                 if not isinstance(choice_out, (bool, str)):
                                     raise ValueError("For 'unified_safetensors', the return value type of the function "
-                                                     f"'choice_func' must be bool or str, but got {type(choice_out)}.")
-                            safetensor_dict[param_name] = output
+                                                    f"'choice_func' must be bool or str, but got {type(choice_out)}.")
+                                safetensor_dict[param_name] = output
+                    else:
+                        with _fast_safe_open(all_safetensor_files_map.get(int(needed_rank)), framework="np") as f:
+                            if not unified_flag:
+                                all_param_name_set = set(f.keys())
+                                src_param_name_set = set(src_strategy_list_keys)
+                                dst_param_name_set = set(dst_strategy_list_keys)
+                                hyper_param_set = all_param_name_set - (src_param_name_set & dst_param_name_set)
+                                pipe_param_list.extend(list(hyper_param_set))
+                            if f.metadata() is not None:
+                                meta_data.update(f.metadata())
+                            io_time = 0
+                            for param_name in pipe_param_list:
+                                if param_name not in f.keys():
+                                    # param not in ckpt file, check reason
+                                    continue
+                                start_time = time.time()
+                                output = f.get_tensor(param_name)
+                                end_time = time.time()
+                                cost_time = end_time - start_time
+                                io_time += cost_time
+                                io_cost_time += io_time
+                                if choice_func is not None:
+                                    choice_out = choice_func(param_name)
+                                    if isinstance(choice_out, bool) and not choice_out:
+                                        continue
+                                    if not isinstance(choice_out, (bool, str)):
+                                        raise ValueError("For 'unified_safetensors', the return value type of the function "#pylint:disable=C0301
+                                                        f"'choice_func' must be bool or str, but got {type(choice_out)}.")#pylint:disable=C0301
+                                safetensor_dict[param_name] = output
             else:
                 start_time = time.time()
                 safetensor_dict = load_file(all_safetensor_files_map.get(int(needed_rank)))
@@ -700,7 +750,10 @@ def _transform_safetensors_single(needed_rank_list_map, all_safetensor_files_map
                     if output_format == "safetensors":
                         if meta_data and "remove_redundancy" in meta_data:
                             meta_data["remove_redundancy"] = "False"
-                        _save_file_atomically(transform_param_dict, save_file_name, metadata=meta_data)
+                        if PerceptionManager.has_instance() is not None:
+                            _save_into_memory_atomically(transform_param_dict, file_index, metadata=meta_data)
+                        else:
+                            _save_file_atomically(transform_param_dict, save_file_name, metadata=meta_data)
                     else:
                         transform_param_dict = _load_and_transform(transform_param_dict, None, None,
                                                                    transform_func=lambda v, name: Parameter(v,
@@ -1052,16 +1105,28 @@ def _split_weight_dict(weights, num_groups):
 
 def _save_hyper_param(split_dst_file, all_safetensor_files_map, name_list, dst_dir):
     """save hyper param"""
+    from mindspore.common.memory_snapshot import PerceptionManager #pylint:disable=C0415
     if not split_dst_file or (split_dst_file and split_dst_file[0] == 1):
-        with _fast_safe_open(all_safetensor_files_map.get(0), framework="np") as f:
-            all_key = f.keys()
+        if PerceptionManager.has_instance() is not None:
+            reader = _get_reader_through_retrieval(0, is_decide=True)
+            all_key = reader.keys()
             hyper_parameter = set(all_key) - set(name_list)
             if hyper_parameter:
                 hyper_dict = {}
                 for key in hyper_parameter:
-                    hyper_dict[key] = f.get_tensor(key)
+                    hyper_dict[key] = reader.get_tensor(key)
                 _save_file_atomically(hyper_dict, os.path.join(dst_dir, "hyper_param.safetensors"),
-                                      metadata={"format": "ms"})
+                                        metadata={"format": "ms"})
+        else:
+            with _fast_safe_open(all_safetensor_files_map.get(0), framework="np") as f:
+                all_key = f.keys()
+                hyper_parameter = set(all_key) - set(name_list)
+                if hyper_parameter:
+                    hyper_dict = {}
+                    for key in hyper_parameter:
+                        hyper_dict[key] = f.get_tensor(key)
+                    _save_file_atomically(hyper_dict, os.path.join(dst_dir, "hyper_param.safetensors"),
+                                        metadata={"format": "ms"})
 
 
 def _save_parameter_map_json(split_list, choice_func, split_dst_file, dst_dir, param_total_size):
@@ -1189,6 +1254,7 @@ def unified_safetensors(src_dir, src_strategy_file, dst_dir, merge_with_redundan
         >>> dst_dir = "/usr/safetensors/llama31B/merge_llama31B_4p/"
         >>> ms.parallel.unified_safetensors(src_dir, src_strategy_file, dst_dir)
     """
+    from mindspore.common.memory_snapshot import update_perception_manager_in_process, PerceptionManager #pylint:disable=C0415
     set_affinity_pid()
     _check_transform_safetensors(src_dir, "", src_strategy_file, None)
     _make_dir(dst_dir, "path")
@@ -1206,18 +1272,28 @@ def unified_safetensors(src_dir, src_strategy_file, dst_dir, merge_with_redundan
     origin_dst_strategy_list = None
 
     needed_rank_list_map = _find_needed_ranks(src_strategy_dict, dst_strategy_dict=None)
-    for needed_rank_list, rank in needed_rank_list_map.items():
-        for needed_rank in needed_rank_list.split("-"):
-            if int(needed_rank) not in all_safetensor_files_map:
-                raise ValueError("The safetensor file of rank{} is needed for converting rank{}'s safetensor, "
-                                 "but it is missing.".format(needed_rank, rank))
+    if PerceptionManager.has_instance() is not None:
+        update_perception_manager_in_process(src_stage_device_num)
+    else:
+        for needed_rank_list, rank in needed_rank_list_map.items():
+            for needed_rank in needed_rank_list.split("-"):
+                if int(needed_rank) not in all_safetensor_files_map:
+                    raise ValueError("The safetensor file of rank{} is needed for converting rank{}'s safetensor, "# pylint:disable=C0201
+                                    "but it is missing.".format(needed_rank, rank))
     layout_map = _convert_to_list(src_strategy_dict)
 
     actual_params = set()
-    for _, file_name in all_safetensor_files_map.items():
-        with _fast_safe_open(file_name, framework="np") as f:
-            actual_params.update(f.keys())
-            merge_with_redundancy = _check_remove_redundancy(merge_with_redundancy, f)
+    if PerceptionManager.has_instance() is not None:
+        all_rank_num = get_group_size()
+        for rank_id in range(all_rank_num):
+            reader = _get_reader_through_retrieval(rank_id, is_decide=True)
+            actual_params.update(reader.keys())
+            merge_with_redundancy = _check_remove_redundancy(merge_with_redundancy, reader)
+    else:
+        for _, file_name in all_safetensor_files_map.items():
+            with _fast_safe_open(file_name, framework="np") as f:
+                actual_params.update(f.keys())
+                merge_with_redundancy = _check_remove_redundancy(merge_with_redundancy, f)
 
     params_to_store = actual_params & set(layout_map.keys())
 
@@ -1229,9 +1305,10 @@ def unified_safetensors(src_dir, src_strategy_file, dst_dir, merge_with_redundan
 
     param_size_dict = {}
     param_total_size = 0
-    for _, file_name in all_safetensor_files_map.items():
-        with _fast_safe_open(file_name, framework="np") as f:
-            for k in f.keys():
+    if PerceptionManager.has_instance() is not None:#pylint:disable=R1702
+        for rank_id in range(all_rank_num):
+            reader = _get_reader_through_retrieval(rank_id, is_decide=True)
+            for k in reader.keys():
                 if k in name_list:
                     if choice_func is not None:
                         choice_out = choice_func(k)
@@ -1240,13 +1317,32 @@ def unified_safetensors(src_dir, src_strategy_file, dst_dir, merge_with_redundan
                                 name_list.remove(k)
                                 continue
                     if k not in param_size_dict:
-                        py_slice = f.get_tensor(k)
+                        py_slice = reader.get_tensor(k)
                         param_dst_shape = _get_dst_shape(k, py_slice.shape, origin_src_strategy_list)
                         # Convert the shape of np.int32 type to int type to prevent overflow in subsequent calculations.
                         param_dst_shape = [int(item) for item in param_dst_shape]
                         param_size = _cal_param_size(param_dst_shape, py_slice.dtype)
                         param_total_size += param_size
                         param_size_dict[k] = param_size
+    else:
+        for _, file_name in all_safetensor_files_map.items():
+            with _fast_safe_open(file_name, framework="np") as f:
+                for k in f.keys():
+                    if k in name_list:
+                        if choice_func is not None:
+                            choice_out = choice_func(k)
+                            if isinstance(choice_out, bool):
+                                if not choice_out:
+                                    name_list.remove(k)
+                                    continue
+                        if k not in param_size_dict:
+                            py_slice = f.get_tensor(k)
+                            param_dst_shape = _get_dst_shape(k, py_slice.shape, origin_src_strategy_list)
+                            # Convert the shape of np.int32 type to int type to prevent overflow in subsequent calculations.
+                            param_dst_shape = [int(item) for item in param_dst_shape]
+                            param_size = _cal_param_size(param_dst_shape, py_slice.dtype)
+                            param_total_size += param_size
+                            param_size_dict[k] = param_size
     split_num = math.ceil(sum(param_size_dict.values()) / 1024 / 1024 / 1024 / 3)
     split_num = min(split_num, len(name_list))
     split_list = _split_weight_dict(param_size_dict, split_num)
@@ -1491,16 +1587,30 @@ def _load_parallel_checkpoint(file_info):
                                                                                                    is not None else 1
     local_rank_id = rank_id % dst_stage_device_num
     total_io_cost_time = 0
+    from mindspore.common.memory_snapshot import PerceptionManager #pylint:disable=C0415
     for param_name in _progress_bar(param_list):
         if param_name not in param_name_map:
             continue
         file_name = os.path.join(total_safetensors_dir, param_name_map[param_name])
-        with _fast_safe_open(file_name, framework="np") as f:
+
+        if PerceptionManager.has_instance() is not None:
+            m = re.search(r"part(\d+)\.", str(file_name))
+            part_index = int(m.group(1)) if m.group(1) else None
+            if part_index is None:
+                raise ValueError("part_index must be an integer")
+            reader = _get_reader_through_retrieval(part_index, is_unified=True)
             cur_param_name = name_map.get(param_name) if name_map is not None and param_name in name_map else param_name
-            if cur_param_name not in f.keys():
+            if cur_param_name not in reader.keys():
                 continue
-            sf_obj = f.get_tensor(cur_param_name)
-            dtype_need_changed, changed_dtype = check_param_dtype(f, param_name)
+            sf_obj = reader.get_tensor(cur_param_name)
+            dtype_need_changed, changed_dtype = check_param_dtype(reader, param_name)
+        else:
+            with _fast_safe_open(file_name, framework="np") as f:
+                cur_param_name = name_map.get(param_name) if name_map is not None and param_name in name_map else param_name#pylint:disable=C0301
+                if cur_param_name not in f.keys():
+                    continue
+                sf_obj = f.get_tensor(cur_param_name)
+                dtype_need_changed, changed_dtype = check_param_dtype(f, param_name)
 
         tensor_shape = sf_obj.shape
         from_dev_matrix = [1]
@@ -1548,6 +1658,158 @@ def _load_parallel_checkpoint(file_info):
     ms.save_checkpoint(total_param, os.path.join(dst_safetensors_dir, f"rank_{rank_id}", f"net.{output_format}"),
                        format=output_format)
     return None
+
+
+def _sanitize_tensor_info(info):
+    """Sanitize tensor metadata to ensure JSON- and pickle-safe Python primitives."""
+    info = dict(info)
+    info["shape"] = [int(x) for x in info["shape"]]
+    info["data_offsets"] = [int(info["data_offsets"][0]), int(info["data_offsets"][1]),]
+    return info
+
+
+class ShmPySafeSlice:
+    """Create PySafeSlice by sharedmemory"""
+    def __init__(self, info, shm, base_ptr):
+        self.info = info
+        self.shm = shm
+        self.base_ptr = base_ptr
+        self.start = [0 for _ in self.shape]
+        self.stop = [dim for dim in self.shape]
+        self.step = [1 for _ in self.shape]
+
+    @property
+    def ndim(self):
+        return len(self.shape)
+
+    def get(self):
+        """Get tensor from buffer by data_offset in sharedmemory."""
+        tensor = np.frombuffer(self.shm.buf, dtype=self.dtype, offset=int(self.start_offset),
+                               count=int(np.prod(self.shape)))
+        tensor = tensor.reshape(self.shape)
+        if not tensor.flags["ALIGNED"]:
+            logger.info("This safetensors file is not aligned.")
+            tensor = tensor.copy()
+        return tensor
+
+    @property
+    def start_offset(self):
+        return self.base_ptr + self.info["data_offsets"][0]
+
+    @property
+    def shape(self):
+        return self.info["shape"]
+
+    @property
+    def dtype(self):
+        """Get dtype by numpy_dtype in sharedmemory."""
+        if self.info["dtype"] == "BF16":
+            from mindspore.common import np_dtype #pylint:disable=C0415
+            if not np_dtype.np_dtype_valid(True):
+                raise TypeError(
+                    "The Numpy bfloat16 data type is not supported now, please ensure that the current "
+                    "Numpy version is not less than the version when the mindspore is compiled, "
+                    "and the major versions are same."
+                )
+            return np_dtype.bfloat16
+        return numpy_dtype[self.info["dtype"]]
+
+    @property
+    def nbytes(self):
+        return np.prod(self.shape) * np.dtype(self.dtype).itemsize
+
+
+class ShmSafeOpen:
+    """
+    Open a safetensors file from shared memory and access its metadata and tensors efficiently.
+
+    This class is designed to work similarly to `safetensors.safe_open`,
+    providing a fast way to open and interact with safetensors data stored
+    in shared memory.
+    """
+    def __init__(self, shm):
+        self.shm = shm
+        self.buf = shm.buf
+
+        header_len = struct.unpack_from("<Q", self.buf, 0)[0]
+        header_json = bytes(self.buf[8:8+header_len])
+        headers = json.loads(header_json.decode("utf-8"))
+        self.data_base = 8 + header_len
+
+        self.tensors = {}
+        for k, v in headers.items():
+            if k == "__metadata__":
+                continue
+            v = _sanitize_tensor_info(v)
+            self.tensors[k] = ShmPySafeSlice(v, self.shm, self.data_base)
+
+        self.__metadata__ = headers.get("__metadata__", {})
+
+    def keys(self):
+        return list(self.tensors.keys())
+
+    def get_tensor(self, name):
+        return self.tensors[name].get()
+
+    def metadata(self):
+        return self.__metadata__
+
+    def close(self):
+        self.shm.close()
+
+
+def _get_reader_through_retrieval(need_rank_id, is_decide=False, is_unified=False):
+    """Get a cached ShmSafeOpen reader from the appropriate shared memory source."""
+    from mindspore.common.memory_snapshot import decide_load_source, transformer_get_backup_rank_id,\
+        connect_tcp_server, connect_tcp_server_and_get_data #pylint:disable=C0415
+    share_memory_name = "memory_cache_" + str(need_rank_id)
+    if is_decide:
+        load_source = decide_load_source(need_rank_id, True)
+        if load_source == 1:
+            backup_rank_id_of_need_rank = transformer_get_backup_rank_id(need_rank_id, is_src=True)
+            share_memory_name = "backup_memory_cache_" + str(backup_rank_id_of_need_rank)
+        elif load_source == 2:
+            share_memory_name = "tcp_memory_cache_" + str(need_rank_id)
+    elif is_unified:
+        share_memory_name = "unified_memory_cache_" + str(need_rank_id)
+
+    if share_memory_name in _SHM_READER_CACHE:
+        return _SHM_READER_CACHE[share_memory_name][1]
+
+    if is_decide and load_source == 2:
+        recv = connect_tcp_server("get_need_shm_len_" + str(need_rank_id), specified_rank_id=need_rank_id)
+        safetensors_transmission_size = int(recv)
+        if safetensors_transmission_size == 0:
+            raise RuntimeError("The obtained ckpt length is 0")
+        safetensors_data = connect_tcp_server_and_get_data("load_need_shm_ckpt", need_rank_id,
+                                                    safetensors_transmission_size)
+        shm = shared_memory.SharedMemory(create=True, size=safetensors_transmission_size, name=share_memory_name)
+        resource_tracker.unregister("/" + share_memory_name, "shared_memory")
+        shm.buf[:safetensors_transmission_size] = safetensors_data
+    else:
+        shm = shared_memory.SharedMemory(name=share_memory_name, create=False)
+        resource_tracker.unregister("/" + share_memory_name, "shared_memory")
+
+    reader = ShmSafeOpen(shm)
+    _SHM_READER_CACHE[share_memory_name] = (shm, reader)
+    return reader
+
+
+def _save_into_memory_atomically(param_dict, part_index, metadata=None):
+    """Save parameters into safetensors format and store them in single unified shared memory."""
+    if metadata is None:
+        metadata = {"format": "ms"}
+
+    try:
+        save_data = save(param_dict, metadata=metadata)
+        shm_name = "unified_memory_cache_" + str(part_index)
+        save_length = len(save_data)
+        share_mem = shared_memory.SharedMemory(create=True, size=save_length, name=shm_name)
+        resource_tracker.unregister("/" + shm_name, "shared_memory")
+        share_mem.buf[:save_length] = save_data
+    except Exception as e:
+        logger.warning(f"Save into shared memory failed. Error info: {e}")
+        raise e
 
 
 __all__ = ["_transform_safetensors", "transform_safetensors_by_stage",

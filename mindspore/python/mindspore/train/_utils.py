@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+#pylint: disable=C0325,C0209,C2801,W1309,R1724,C0415,W1514
 """Train utility."""
 from __future__ import absolute_import
 
@@ -40,6 +41,7 @@ from mindspore.train.lineage_pb2 import DatasetGraph, TrainLineage, EvaluationLi
 from mindspore.parallel._parallel_serialization import _make_dir
 from mindspore.ops.operations import debug_ops
 from mindspore.nn.cell import Cell
+from mindspore.common.memory_snapshot import ColdHotExpertManager
 
 
 def _convert_type(types):
@@ -445,6 +447,13 @@ def get_parameter_redundancy(layout_obj, initial_rank=None):
         _get_layout_opt_shard(layout_obj, param_redundancy_dict)
 
     sorted_param_redundancy_dict = {key: param_redundancy_dict[key] for key in sorted(param_redundancy_dict.keys())}
+
+    manager = ColdHotExpertManager()
+    target_param = manager.get_all_force_keep_names()
+    world_size = get_group_size()
+    for param in target_param:
+        if param in sorted_param_redundancy_dict:
+            sorted_param_redundancy_dict[param] = tuple((r,) for r in range(world_size))
     return sorted_param_redundancy_dict
 
 

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-
+# pylint:disable=redefined-builtin,W1309,W0212,C0209,W0613,C0201,C0415,R1714,C2801,R1734,R1732,C3001,W1514
 """Model and parameters serialization."""
 from __future__ import absolute_import
 from __future__ import division
@@ -27,7 +27,7 @@ import stat
 import atexit
 import threading
 from threading import Thread, RLock
-from multiprocessing import active_children
+from multiprocessing import active_children, shared_memory, resource_tracker
 import multiprocessing as mp
 from collections import OrderedDict
 from io import BytesIO
@@ -36,7 +36,7 @@ from functools import partial
 import math
 import sys
 import time
-from safetensors.numpy import save_file
+from safetensors.numpy import save_file, save
 import numpy as np
 import google
 
@@ -44,7 +44,7 @@ from mindspore.train.checkpoint_pb2 import Checkpoint
 from mindspore.train.mind_ir_pb2 import ModelProto as mindir_model
 
 import mindspore
-import mindspore.nn as nn
+from mindspore import nn
 from mindspore import context
 from mindspore import log as logger
 from mindspore.log import vlog_print
@@ -72,12 +72,14 @@ from mindspore.parallel.checkpoint_transform import restore_group_info_list as n
 from mindspore.parallel.checkpoint_transform import load_distributed_checkpoint as new_load_distributed_checkpoint
 from mindspore.parallel.checkpoint_transform import merge_sliced_parameter as new_merge_sliced_parameter
 from mindspore.parallel.checkpoint_transform import build_searched_strategy as new_build_searched_strategy
-from mindspore.parallel.transform_safetensors import _fast_safe_open
+from mindspore.parallel.transform_safetensors import _fast_safe_open, ShmSafeOpen
 from mindspore.train._utils import get_parameter_redundancy, _progress_bar, _load_and_transform
 from mindspore._c_expression import load_mindir, _encrypt, _decrypt, _is_cipher_file, \
     split_mindir, split_dynamic_mindir, _get_snapshot_params
 from mindspore.common.generator import Generator
-
+from mindspore.common.memory_snapshot import ColdHotExpertManager, connect_socket_server, connect_socket_server_without_recv, \
+    decide_load_source, connect_tcp_server, connect_tcp_server_and_get_data, save_transformed_ckpt, \
+    unlink_by_shm
 tensor_to_ms_type = {"Int8": mstype.int8, "UInt8": mstype.uint8, "Int16": mstype.int16, "UInt16": mstype.uint16,
                      "Int32": mstype.int32, "UInt32": mstype.uint32, "Int64": mstype.int64, "UInt64": mstype.uint64,
                      "Float16": mstype.float16, "Float32": mstype.float32, "Float64": mstype.float64,
@@ -109,6 +111,7 @@ cpu_cast = Cast().set_device("CPU")
 
 _ckpt_fs = FileSystem()
 _ckpt_fs_initialized = False
+_global_shm_refs = {}
 
 
 def tensor_to_np_type(tensor_type_str):
@@ -371,9 +374,21 @@ def _save_weight(checkpoint_dir, model_name, iteration, params):
 
 
 def _exec_save(ckpt_file_name, data_list, enc_key=None, enc_mode="AES-GCM", map_param_inc=False, crc_check=False,
-               format="ckpt", remove_redundancy=None):
+               memory_snapshot=False, get_length=False, format="ckpt", remove_redundancy=None, specified_rank_id=None):
     """Execute the process of saving checkpoint into file."""
     try:
+        share_mem = None
+        tmp_ckpt_dict = None
+        if memory_snapshot:
+            if specified_rank_id is None:
+                rank_id = get_rank()
+                if not get_length:
+                    share_memory_name = "memory_cache_" + str(rank_id)
+                    share_mem = shared_memory.SharedMemory(name=share_memory_name, create=False)
+                    resource_tracker.unregister("/" + share_memory_name, "shared_memory")
+            elif -1 < specified_rank_id < get_group_size():
+                tmp_ckpt_dict = {}
+
         with _ckpt_mutex:
             file_name_list = list(os.path.splitext(ckpt_file_name))
             file_name_list[1] = file_name_list[1].replace(f".{format}", ".tmp")
@@ -386,6 +401,9 @@ def _exec_save(ckpt_file_name, data_list, enc_key=None, enc_mode="AES-GCM", map_
             if os.path.exists(tmp_name):
                 os.chmod(tmp_name, stat.S_IWUSR)
                 os.remove(tmp_name)
+            end_index = 0
+            manager = ColdHotExpertManager()
+            manager.prepare_skipped_expert(data_list, get_length)
             if format == "ckpt":
                 ckpt_total_io_time = 0
                 with _ckpt_fs.create(tmp_name, *_ckpt_fs.create_args) as f:
@@ -396,28 +414,38 @@ def _exec_save(ckpt_file_name, data_list, enc_key=None, enc_mode="AES-GCM", map_
                     crc_num = 0
                     for name, value in data_list.items():
                         if value[0] == "mapparameter":
-                            _write_mapparameter(name, value, f, map_param_inc)
+                            end_index = _write_mapparameter(name, value, f, map_param_inc, memory_snapshot, get_length,
+                                                            end_index, share_mem, tmp_ckpt_dict)
                             continue
                         if value[0] == "offload_parameter":
                             new_value = value[1:]
                             new_value[2] = value[3]
-                            _write_parameter_bytes_data(name, new_value, f, enc_key, plain_data, ckpt_total_io_time)
+                            _, _, end_index = _write_parameter_bytes_data(name, new_value, f, enc_key, plain_data,
+                                                                          ckpt_total_io_time, memory_snapshot,
+                                                                          get_length, end_index, share_mem,
+                                                                          tmp_ckpt_dict)
                             _offload_if_config(value[3])
                             continue
                         if value[1] == "str":
-                            crc_num, ckpt_total_io_time = _write_parameter_data(name, value, f, enc_key, plain_data,
-                                                                                crc_num, crc_check,
-                                                                                ckpt_total_io_time)
+                            crc_num, ckpt_total_io_time, end_index = _write_parameter_data(name, value, f, enc_key,
+                                                                                plain_data, crc_num, crc_check,
+                                                                                ckpt_total_io_time, memory_snapshot,
+                                                                                get_length, end_index, share_mem,
+                                                                                tmp_ckpt_dict)
                             continue
                         if isinstance(value[2], np.ndarray):
-                            crc_num, ckpt_total_io_time = _write_parameter_data(name, value, f, enc_key, plain_data,
-                                                                                crc_num, crc_check,
-                                                                                ckpt_total_io_time)
+                            crc_num, ckpt_total_io_time, end_index = _write_parameter_data(name, value, f, enc_key,
+                                                                                plain_data, crc_num, crc_check,
+                                                                                ckpt_total_io_time, memory_snapshot,
+                                                                                get_length, end_index, share_mem,
+                                                                                tmp_ckpt_dict)
                             continue
 
-                        crc_num, ckpt_total_io_time = _write_parameter_bytes_data(name, value, f, enc_key, plain_data,
-                                                                                  crc_num, crc_check,
-                                                                                  ckpt_total_io_time)
+                        crc_num, ckpt_total_io_time, end_index = _write_parameter_bytes_data(name, value, f, enc_key,
+                                                                                plain_data, crc_num, crc_check,
+                                                                                ckpt_total_io_time, memory_snapshot,
+                                                                                get_length, end_index, share_mem,
+                                                                                tmp_ckpt_dict)
 
                     if enc_key is not None:
                         plain_data.seek(0)
@@ -428,6 +456,11 @@ def _exec_save(ckpt_file_name, data_list, enc_key=None, enc_mode="AES-GCM", map_
                             block_data = plain_data.read(max_block_size)
                     if crc_check:
                         f.write('crc_num'.encode() + crc_num.to_bytes(10, byteorder='big'))
+                    if get_length:
+                        if crc_check:
+                            end_index += 17
+                        recv = connect_socket_server(f"ckpt_length{end_index}{int(crc_check)}")
+                        logger.warning(recv)
                 vlog_print("1", "ME", __file__, sys._getframe().f_lineno,
                            f"Save ckpt io cost time:{ckpt_total_io_time}.")
 
@@ -453,29 +486,69 @@ def _exec_save(ckpt_file_name, data_list, enc_key=None, enc_mode="AES-GCM", map_
                         crc_num = binascii.crc32(
                             bytes(save_dict[name]), crc_num)
                 safetensors_save_time_start = time.time()
-                if crc_check:
-                    meta_data.update({"crc_num": str(crc_num)})
-                if save_dict:
-                    save_file(save_dict, tmp_name, metadata=meta_data)
+                if memory_snapshot:
+                    if crc_check:
+                        meta_data.update({"crc_num": str(crc_num)})
+                    if get_length:
+                        if save_dict:
+                            save_file(save_dict, tmp_name, metadata=meta_data)
+                        else:
+                            save_file(save_dict, tmp_name)
+                        end_index = os.path.getsize(tmp_name)
+                        recv = connect_socket_server(f"safetensors_length{str(end_index)}")
+                        logger.warning(recv)
+                    else:
+                        if save_dict:
+                            save_data = save(save_dict, metadata=meta_data)
+                        else:
+                            save_data = save(save_dict)
+                        buff = share_mem.buf
+                        buff[:len(save_data)] = save_data
+                        end_index = len(save_data)
                 else:
-                    save_file(save_dict, tmp_name)
-
+                    if crc_check:
+                        meta_data.update({"crc_num": str(crc_num)})
+                    if save_dict:
+                        save_file(save_dict, tmp_name, metadata=meta_data)
+                    else:
+                        save_file(save_dict, tmp_name)
                 safetensors_save_time_end = time.time()
                 cost_time = safetensors_save_time_end - safetensors_save_time_start
                 vlog_print("1", "ME", __file__, sys._getframe().f_lineno, f"Save safetensors io cost time:{cost_time}.")
-            if not os.path.exists(tmp_name):
-                logger.warning(f"Rename failed, can't find {tmp_name}, it is possible that multiple processes have "
-                               f"simultaneously modified a file.")
-            elif _ckpt_fs.backend != "mindio":
-                os.rename(tmp_name, ckpt_file_name)
-                os.chmod(ckpt_file_name, stat.S_IRUSR)
+
+            if tmp_ckpt_dict is not None:
+                save_transformed_ckpt(tmp_ckpt_dict, end_index, specified_rank_id, crc_check)
+            if not memory_snapshot or get_length:
+                if not os.path.exists(tmp_name):
+                    logger.warning(f"Rename failed, can't find {tmp_name}, it is possible that multiple processes have "
+                                f"simultaneously modified a file.")
+                elif _ckpt_fs.backend != "mindio":
+                    os.rename(tmp_name, ckpt_file_name)
+                    os.chmod(ckpt_file_name, stat.S_IRUSR)
+            if memory_snapshot and tmp_ckpt_dict is None:
+                if not get_length:
+                    if format == "ckpt" and crc_check:
+                        end_index += 17
+                    connect_socket_server_without_recv(f"save_end,{tmp_name},{ckpt_file_name},{format},{end_index}")
+                if not share_mem is None:
+                    share_mem.close()
     except BaseException as e:
         logger.critical("Failed to save the checkpoint file %s. Maybe don't have the permission to write files, "
                         "or the disk space is insufficient and so on.", ckpt_file_name)
         raise e
 
 
-def _write_parameter_data(name, value, f, enc_key, plain_data, crc_num=0, crc_check=False, ckpt_total_io_time=0):
+def _save_into_memory(output_data, share_mem, end_index):
+    """Write data into share memory."""
+    start_index = end_index
+    end_index += len(output_data)
+    buff = share_mem.buf
+    buff[start_index:end_index] = output_data
+    return end_index
+
+
+def _write_parameter_data(name, value, f, enc_key, plain_data, crc_num=0, crc_check=False, ckpt_total_io_time=0,
+                          memory_snapshot=False, get_length=False, end_index=0, share_mem=None, tmp_ckpt_dict=None):
     """Write parameter data into protobuf file."""
     data_size = value[2].nbytes / 1024
     if data_size > SLICE_SIZE:
@@ -495,20 +568,31 @@ def _write_parameter_data(name, value, f, enc_key, plain_data, crc_num=0, crc_ch
 
         if enc_key is None:
             output_data = checkpoint_list.SerializeToString()
-            if crc_check:
-                crc_num = binascii.crc32(output_data, crc_num)
-            io_start_time = time.time()
-            f.write(output_data)
-            io_end_time = time.time()
-            io_cost_time = io_end_time - io_start_time
-            ckpt_total_io_time += io_cost_time
+            if memory_snapshot and not get_length:
+                if tmp_ckpt_dict is None:
+                    end_index = _save_into_memory(output_data, share_mem, end_index)
+                else:
+                    end_index += len(output_data)
+                    tmp_ckpt_dict[end_index] = output_data
+            else:
+                if crc_check:
+                    crc_num = binascii.crc32(output_data, crc_num)
+                if get_length:
+                    end_index += len(output_data)
+                io_start_time = time.time()
+                f.write(output_data)
+                io_end_time = time.time()
+                io_cost_time = io_end_time - io_start_time
+                ckpt_total_io_time += io_cost_time
         else:
             plain_data.write(checkpoint_list.SerializeToString())
 
-    return crc_num, ckpt_total_io_time
+    return crc_num, ckpt_total_io_time, end_index
 
 
-def _write_parameter_bytes_data(name, value, f, enc_key, plain_data, crc_num=0, crc_check=False, ckpt_total_io_time=0):
+def _write_parameter_bytes_data(name, value, f, enc_key, plain_data, crc_num=0, crc_check=False,
+                                ckpt_total_io_time=0, memory_snapshot=False, get_length=False, end_index=0,
+                                share_mem=None, tmp_ckpt_dict=None):
     """Write parameter bytes data into protobuf file."""
     bytes_value = value[2].get_bytes()
     chunk_size = 1024 * SLICE_SIZE
@@ -524,20 +608,30 @@ def _write_parameter_bytes_data(name, value, f, enc_key, plain_data, crc_num=0, 
 
         if enc_key is None:
             output_data = checkpoint_list.SerializeToString()
-            if crc_check:
-                crc_num = binascii.crc32(output_data, crc_num)
-            io_start_time = time.time()
-            f.write(output_data)
-            io_end_time = time.time()
-            io_cost_time = io_end_time - io_start_time
-            ckpt_total_io_time += io_cost_time
+            if memory_snapshot and not get_length:
+                if tmp_ckpt_dict is None:
+                    end_index = _save_into_memory(output_data, share_mem, end_index)
+                else:
+                    end_index += len(output_data)
+                    tmp_ckpt_dict[end_index] = output_data
+            else:
+                if crc_check:
+                    crc_num = binascii.crc32(output_data, crc_num)
+                if get_length:
+                    end_index += len(output_data)
+                io_start_time = time.time()
+                f.write(output_data)
+                io_end_time = time.time()
+                io_cost_time = io_end_time - io_start_time
+                ckpt_total_io_time += io_cost_time
         else:
             plain_data.write(checkpoint_list.SerializeToString())
 
-    return crc_num, ckpt_total_io_time
+    return crc_num, ckpt_total_io_time, end_index
 
 
-def _write_mapparameter(name, value, f, map_param_inc=False):
+def _write_mapparameter(name, value, f, map_param_inc=False, memory_snapshot=False, get_length=False, end_index=0,
+                        share_mem=None, tmp_ckpt_dict=None):
     """Write map parameter into protobuf file."""
     while True:
         logger.info("Checkpoint save map_parameter.")
@@ -551,9 +645,20 @@ def _write_mapparameter(name, value, f, map_param_inc=False):
             tensor_pro.dims.extend(numpy_data.shape)
             tensor_pro.tensor_type = str(numpy_data.dtype)
             tensor_pro.tensor_content = numpy_data.reshape(-1).tobytes()
-        f.write(checkpoint_list.SerializeToString())
+        output_data = checkpoint_list.SerializeToString()
+        if memory_snapshot and not get_length:
+            if tmp_ckpt_dict is None:
+                end_index = _save_into_memory(output_data, share_mem, end_index)
+            else:
+                end_index += len(output_data)
+                tmp_ckpt_dict[end_index] = output_data
+        else:
+            if get_length:
+                end_index += len(output_data)
+            f.write(output_data)
         if data_map_slice[3]:
             break
+    return end_index
 
 
 def _check_save_obj_and_ckpt_file_name(save_obj, ckpt_file_name, format):
@@ -622,16 +727,18 @@ def _check_async_save(async_save):
 
 
 def _async_process_save(ckpt_file_name, data_list, enc_key=None, enc_mode="AES-GCM", map_param_inc=False,
-                        crc_check=False, format="ckpt", cond=None, remove_redundancy=None):
+                        crc_check=False,  memory_snapshot=False, get_length=False, format="ckpt", cond=None,
+                        remove_redundancy=None):
     """Check whether the process is pulled up successfully, execute the process of saving checkpoint into file."""
     with cond:
         cond.notify()
-    _exec_save(ckpt_file_name, data_list, enc_key, enc_mode, map_param_inc, crc_check, format, remove_redundancy)
+    _exec_save(ckpt_file_name, data_list, enc_key, enc_mode, map_param_inc, crc_check, memory_snapshot,
+               get_length, format, remove_redundancy)
 
 
 def save_checkpoint(save_obj, ckpt_file_name, integrated_save=True,
                     async_save=False, append_dict=None, enc_key=None, enc_mode="AES-GCM", choice_func=None,
-                    crc_check=False, format="ckpt", **kwargs):
+                    crc_check=False, format="ckpt", specified_rank_id=None, **kwargs):
     r"""
     Save checkpoint to a specified file.
 
@@ -718,6 +825,8 @@ def save_checkpoint(save_obj, ckpt_file_name, integrated_save=True,
     map_param_inc = kwargs.get('incremental', False)
     logger.info("Execute the process of saving checkpoint files.")
     global_step_num = kwargs.get('global_step_num', None)
+    memory_snapshot = kwargs.get('memory_snapshot', False)
+    memory_snapshot = Validator.check_isinstance('memory_snapshot', memory_snapshot, bool)
     remove_redundancy = kwargs.get('remove_redundancy', None)
     remove_redundancy = Validator.check_isinstance("remove_redundancy", remove_redundancy, (type(None), bool))
     _check_save_checkpoint_unsupported_param(format, enc_key, enc_mode, map_param_inc, global_step_num)
@@ -790,6 +899,15 @@ def save_checkpoint(save_obj, ckpt_file_name, integrated_save=True,
                     data = param["data"] if async_save is False else param["data"].asnumpy()
                     data_list[key].append(data)
 
+    if memory_snapshot and specified_rank_id is None:
+        shm_length = connect_socket_server("get_length")
+        if shm_length != '0':
+            get_length = False
+        else:
+            get_length = True
+    else:
+        get_length = False
+
     from mindspore.profiler import mstx
     range_id = mstx.range_start('save_checkpoint', None)
     if os.getenv("AITURBO") == "1":
@@ -799,9 +917,10 @@ def save_checkpoint(save_obj, ckpt_file_name, integrated_save=True,
     elif async_save:
         if async_save == "process":
             if sys.platform.startswith("win"):
-                logger.warining("The Win platform currently does not support asynchronous process saving of ckpt, "
+                logger.warning("The Win platform currently does not support asynchronous process saving of ckpt, "
                                 "so serial saving of ckpt is used now.")
-                _exec_save(ckpt_file_name, data_list, enc_key, enc_mode, map_param_inc, crc_check, format)
+                _exec_save(ckpt_file_name, data_list, enc_key, enc_mode, map_param_inc, crc_check,
+                           memory_snapshot, get_length, format)
             else:
                 _wait_async_process_save_ckpt()
                 ctx = mp.get_context("fork")
@@ -810,7 +929,8 @@ def save_checkpoint(save_obj, ckpt_file_name, integrated_save=True,
                 while process_flag:
                     process = ctx.Process(target=_async_process_save,
                                           args=(ckpt_file_name, data_list, enc_key, enc_mode, map_param_inc, crc_check,
-                                                format, cond, remove_redundancy), daemon=True, name="asyn_save_ckpt")
+                                                memory_snapshot, get_length, format, cond, remove_redundancy),
+                                          daemon=True, name="asyn_save_ckpt")
                     process.start()
                     with cond:
                         wait_flag = cond.wait(timeout=5)
@@ -823,17 +943,19 @@ def save_checkpoint(save_obj, ckpt_file_name, integrated_save=True,
             data_copy = copy.deepcopy(data_list)
             _wait_async_thread_save_ckpt()
             thr = Thread(target=_exec_save,
-                         args=(ckpt_file_name, data_copy, enc_key, enc_mode, map_param_inc, crc_check, format,
-                               remove_redundancy),
+                         args=(ckpt_file_name, data_copy, enc_key, enc_mode, map_param_inc, crc_check, memory_snapshot,
+                               get_length, format,remove_redundancy),
                          name="asyn_save_ckpt")
             thr.start()
     else:
-        _exec_save(ckpt_file_name, data_list, enc_key, enc_mode, map_param_inc, crc_check, format, remove_redundancy)
+        _exec_save(ckpt_file_name, data_list, enc_key, enc_mode, map_param_inc, crc_check, memory_snapshot, get_length,
+                   format, remove_redundancy, specified_rank_id)
 
     mstx.range_end(range_id)
     logger.info("Saving checkpoint process is finished.")
     end_save_time = time.time()
     save_checkpoint_cost_time = end_save_time - start_save_time
+    logger.warning(f"Save checkpoint time: {save_checkpoint_cost_time}")
     vlog_print("1", "ME", __file__, sys._getframe().f_lineno, f"Save checkpoint cost time {save_checkpoint_cost_time}.")
 
 
@@ -1195,45 +1317,54 @@ def _check_remove_redundancy(remove_redundancy, f):
 
 
 def _load_into_param_dict(ckpt_file_name, parameter_dict, specify_prefix, filter_prefix, choice_func, dec_key,
-                          dec_mode, crc_check, format, remove_redundancy):
+                          dec_mode, crc_check, memory_snapshot, format, remove_redundancy, specified_rank_id,
+                          is_transformed_prefix):
     """load parameter into parameter_dict"""
-    ckpt_file_name = _check_ckpt_file_name(ckpt_file_name, format)
-    if format == "safetensors":
-        with _fast_safe_open(ckpt_file_name, framework='np') as f:
-            cal_crc_num = 0
-            total_io_cost_time = 0
-            for k in sorted(f.keys()):
+    checkpoint_list = None
+    if memory_snapshot:
+        if format == "safetensors":
+            return _parse_safetensors_proto_from_memory(parameter_dict, crc_check, choice_func, remove_redundancy)
+        checkpoint_list = _parse_ckpt_proto_from_memory(crc_check, specified_rank_id, is_transformed_prefix)
+
+    if not checkpoint_list:
+        logger.warning("Checkpoint restore from disk.")
+        ckpt_file_name = _check_ckpt_file_name(ckpt_file_name, format)
+        if format == "safetensors":
+            with _fast_safe_open(ckpt_file_name, framework='np') as f:
+                cal_crc_num = 0
+                total_io_cost_time = 0
+                for k in sorted(f.keys()):
+                    if crc_check:
+                        cal_crc_num = binascii.crc32(bytes(k, encoding='utf-8'), cal_crc_num)
+                        cal_crc_num = binascii.crc32(bytes(f.get_tensor(k)), cal_crc_num)
+                    if choice_func is not None and not choice_func(k):
+                        continue
+                    io_start_time = time.time()
+                    value = f.get_tensor(k)
+                    io_end_time = time.time()
+                    io_cost_time = io_end_time - io_start_time
+                    total_io_cost_time += io_cost_time
+                    if f.metadata() is not None and k in f.metadata().keys():
+                        sf_dtype = f.metadata()[k]
+                        ms_dtype = safetensors_to_mstype[sf_dtype]
+                        parameter_dict[k] = Parameter(Tensor(value, dtype=ms_dtype))
+                    else:
+                        parameter_dict[k] = Parameter(Tensor.from_numpy(value))
+                remove_redundancy = _check_remove_redundancy(remove_redundancy, f)
+                vlog_print("1", "ME", __file__, sys._getframe().f_lineno,
+                        f"Load safetensors io cost time:{total_io_cost_time}.")
                 if crc_check:
-                    cal_crc_num = binascii.crc32(bytes(k, encoding='utf-8'), cal_crc_num)
-                    cal_crc_num = binascii.crc32(bytes(f.get_tensor(k)), cal_crc_num)
-                if choice_func is not None and not choice_func(k):
-                    continue
-                io_start_time = time.time()
-                value = f.get_tensor(k)
-                io_end_time = time.time()
-                io_cost_time = io_end_time - io_start_time
-                total_io_cost_time += io_cost_time
-                if f.metadata() is not None and k in f.metadata().keys():
-                    sf_dtype = f.metadata()[k]
-                    ms_dtype = safetensors_to_mstype[sf_dtype]
-                    parameter_dict[k] = Parameter(Tensor(value, dtype=ms_dtype))
-                else:
-                    parameter_dict[k] = Parameter(Tensor.from_numpy(value))
-            remove_redundancy = _check_remove_redundancy(remove_redundancy, f)
-            vlog_print("1", "ME", __file__, sys._getframe().f_lineno,
-                       f"Load safetensors io cost time:{total_io_cost_time}.")
-            if crc_check:
-                if f.metadata() is None or f.metadata().get("crc_num") is None:
-                    logger.warning(
-                        "For 'load_checkpoint', the safetensors file do not contain the crc code, "
-                        "please check the file.")
-                else:
-                    crc_num = int(f.metadata()["crc_num"])
-                    if cal_crc_num != crc_num:
-                        raise ValueError("For 'load_checkpoint', the crc check has failed. "
-                                         "Please check whether the ckpt file is damaged.")
-        return remove_redundancy
-    checkpoint_list = _parse_ckpt_proto(ckpt_file_name, dec_key, dec_mode, crc_check)
+                    if f.metadata() is None or f.metadata().get("crc_num") is None:
+                        logger.warning(
+                            "For 'load_checkpoint', the safetensors file do not contain the crc code, "
+                            "please check the file.")
+                    else:
+                        crc_num = int(f.metadata()["crc_num"])
+                        if cal_crc_num != crc_num:
+                            raise ValueError("For 'load_checkpoint', the crc check has failed. "
+                                            "Please check whether the ckpt file is damaged.")
+            return remove_redundancy
+        checkpoint_list = _parse_ckpt_proto(ckpt_file_name, dec_key, dec_mode, crc_check)
     try:
         param_data_list = []
         map_data_list = [[], [], []]
@@ -1289,7 +1420,8 @@ def _load_into_param_dict(ckpt_file_name, parameter_dict, specify_prefix, filter
 
 def load_checkpoint(ckpt_file_name, net=None, strict_load=False, filter_prefix=None,
                     dec_key=None, dec_mode="AES-GCM", specify_prefix=None, choice_func=None,
-                    crc_check=False, remove_redundancy=False, format="ckpt"):
+                    crc_check=False, memory_snapshot=False, remove_redundancy=False, format="ckpt",
+                    specified_rank_id=None, is_transformed_prefix=False):
     """
     Load checkpoint info from a specified file.
 
@@ -1324,6 +1456,7 @@ def load_checkpoint(ckpt_file_name, net=None, strict_load=False, filter_prefix=N
             that matches the custom condition will be loaded. If returns ``False`` , the Parameter that
             matches the custom condition will be removed. Default: ``None`` .
         crc_check (bool, optional) : Whether to perform crc32 validation when loading checkpoint. Default: ``False`` .
+        memory_snapshot (bool, optional): Whether to enable loading of checkpoint from memory snapshot.
         remove_redundancy (bool, optional): Whether to enable loading of checkpoint saved with redundancy removal.
             Redundancy removal refers to eliminating redundant data in data parallelism mode. Default: ``False`` , means
             redundant-free loading is not enabled.
@@ -1380,6 +1513,7 @@ def load_checkpoint(ckpt_file_name, net=None, strict_load=False, filter_prefix=N
     dec_key = Validator.check_isinstance('dec_key', dec_key, (type(None), bytes))
     dec_mode = Validator.check_isinstance('dec_mode', dec_mode, str)
     crc_check = Validator.check_isinstance('crc_check', crc_check, bool)
+    memory_snapshot = Validator.check_isinstance('memory_snapshot', memory_snapshot, bool)
     remove_redundancy = Validator.check_isinstance('remove_redundancy', remove_redundancy, bool)
     _check_load_checkpoint_unsupported_param(format, dec_key, dec_mode)
     logger.info("Execute the process of loading checkpoint files.")
@@ -1408,11 +1542,15 @@ def load_checkpoint(ckpt_file_name, net=None, strict_load=False, filter_prefix=N
                 parameter_dict[key] = Parameter(Tensor(value[0]), name=key)
     else:
         remove_redundancy = _load_into_param_dict(ckpt_file_name, parameter_dict, specify_prefix, filter_prefix,
-                                                  choice_func, dec_key, dec_mode, crc_check, format, remove_redundancy)
+                                                  choice_func, dec_key, dec_mode, crc_check, memory_snapshot, format,
+                                                  remove_redundancy, specified_rank_id, is_transformed_prefix)
 
     if not parameter_dict:
         raise ValueError(f"The loaded parameter dict is empty after filter or specify, please check whether "
                          f"'filter_prefix' or 'specify_prefix' are set correctly.")
+
+    manager = ColdHotExpertManager()
+    manager.restore_cold_hot_expert_state(parameter_dict)
 
     if _warm_up_host_cache_enabled(parameter_dict):
         (is_worker, net_dict, warm_up_dict) = _warm_up_host_cache(parameter_dict, net)
@@ -1424,6 +1562,7 @@ def load_checkpoint(ckpt_file_name, net=None, strict_load=False, filter_prefix=N
     vlog_print("1", "ME", __file__, sys._getframe().f_lineno, "Load checkpoint is finished.")
     end_load_time = time.time()
     load_checkpoint_cost_time = end_load_time - start_load_time
+    logger.warning(f"Load checkpoint time: {load_checkpoint_cost_time}")
     vlog_print("1", "ME", __file__, sys._getframe().f_lineno, f"Load checkpoint cost time {load_checkpoint_cost_time}.")
     return parameter_dict
 
@@ -1582,6 +1721,111 @@ def _check_prefix(prefix):
             raise ValueError("For 'load_checkpoint', the value of 'specify_prefix' or 'filter_prefix' "
                              "can't include ''.")
     return prefix
+
+
+def _parse_ckpt_proto_from_memory(crc_check, specified_rank_id, is_transformed_prefix):
+    """Parse checkpoint protobuf from memory"""
+    checkpoint_list = Checkpoint()
+    if specified_rank_id is None:
+        rank_id = get_rank()
+    else:
+        rank_id = specified_rank_id
+    close_shm_flag = False
+    load_source = decide_load_source(rank_id, specified_rank_id is not None)
+    if load_source == 0:
+        if is_transformed_prefix:
+            share_memory_name = "transformed_memory_cache_" + str(rank_id)
+            shm = shared_memory.SharedMemory(name=share_memory_name, create=False)
+            pb_content = shm.buf
+        else:
+            recv = connect_socket_server("load_ckpt", specified_rank_id)
+            ckpt_size = int(recv)
+            share_memory_name = "memory_cache_" + str(rank_id)
+            shm = shared_memory.SharedMemory(name=share_memory_name, create=False)
+            resource_tracker.unregister("/" + share_memory_name, "shared_memory")
+            pb_content = shm.buf[:ckpt_size]
+            close_shm_flag = True
+    elif load_source == 1:
+        recv = connect_socket_server("load_ckpt", specified_rank_id)
+        ckpt_size = int(recv)
+        share_memory_name = "backup_memory_cache_" + str(rank_id)
+        shm = shared_memory.SharedMemory(name=share_memory_name, create=False)
+        resource_tracker.unregister("/" + share_memory_name, "shared_memory")
+        pb_content = shm.buf[:ckpt_size]
+        close_shm_flag = True
+    else:
+        recv = connect_tcp_server("get_need_shm_len_" + str(specified_rank_id), specified_rank_id=specified_rank_id)
+        ckpt_transmission_size = int(recv)
+        if ckpt_transmission_size == 0:
+            raise RuntimeError("The obtained ckpt length is 0")
+        total_data = connect_tcp_server_and_get_data("load_need_shm_ckpt", specified_rank_id,
+                                                        ckpt_transmission_size)
+        pb_content = total_data
+
+    if crc_check and pb_content[-17:-10] != b"crc_num":
+        logger.warning("For 'load_checkpoint', the ckpt file do not contain the crc code, please check the file.")
+    if pb_content[-17:-10] == b"crc_num":
+        crc_num_bytes = pb_content[-10:]
+        pb_content = pb_content[:-17]
+        if crc_check:
+            crc_num = int.from_bytes(crc_num_bytes, byteorder='big')
+            cal_crc_num = binascii.crc32(pb_content, 0)
+            if cal_crc_num != crc_num:
+                raise ValueError("For 'load_checkpoint', the crc check is failed, "
+                                    "please check whether the ckpt file is damaged.")
+    checkpoint_list.ParseFromString(pb_content)
+    if close_shm_flag:
+        del pb_content
+    if crc_check:
+        del crc_num_bytes
+    shm.close()
+    if is_transformed_prefix:
+        threading.Thread(target=unlink_by_shm, args=(shm,)).start()
+    logger.warning("Checkpoint successfully restored from memory snapshot.")
+    return checkpoint_list
+
+
+def _parse_safetensors_proto_from_memory(parameter_dict, crc_check=False, choice_func=None, remove_redundancy=None):
+    """Parse checkpoint protobuf from memory"""
+    rank_id = get_rank()
+    share_memory_name = "memory_cache_" + str(rank_id)
+    shm = shared_memory.SharedMemory(name=share_memory_name, create=False)
+    resource_tracker.unregister("/" + share_memory_name, "shared_memory")
+    reader = ShmSafeOpen(shm)
+    cal_crc_num = 0
+    total_io_cost_time = 0
+    for k in sorted(reader.keys()):
+        if crc_check:
+            cal_crc_num = binascii.crc32(bytes(k, encoding='utf-8'), cal_crc_num)
+            cal_crc_num = binascii.crc32(bytes(reader.get_tensor(k)), cal_crc_num)
+        if choice_func is not None and not choice_func(k):
+            continue
+        io_start_time = time.time()
+        value = reader.get_tensor(k)
+        io_end_time = time.time()
+        io_cost_time = io_end_time - io_start_time
+        total_io_cost_time += io_cost_time
+        if reader.metadata() is not None and k in reader.metadata().keys():
+            sf_dtype = reader.metadata()[k]
+            ms_dtype = safetensors_to_mstype[sf_dtype]
+            parameter_dict[k] = Parameter(Tensor(value, dtype=ms_dtype))
+        else:
+            parameter_dict[k] = Parameter(Tensor.from_numpy(value))
+    remove_redundancy = _check_remove_redundancy(remove_redundancy, reader)
+    vlog_print("1", "ME", __file__, sys._getframe().f_lineno,
+               f"Load safetensors from shared memory cost time:{total_io_cost_time}.")
+    if crc_check:
+        if reader.metadata() is None or reader.metadata().get("crc_num") is None:
+            logger.warning("For 'load_checkpoint', the safetensors file do not contain the crc code, "
+                           "please check the file.")
+        else:
+            crc_num = int(reader.metadata()["crc_num"])
+            if cal_crc_num != crc_num:
+                raise ValueError("For 'load_checkpoint', the crc check has failed. "
+                                 "Please check whether the ckpt file is damaged.")
+    _global_shm_refs[share_memory_name] = (shm, reader)
+    logger.warning("safetensors successfully restored from memory snapshot.")
+    return remove_redundancy
 
 
 def _parse_ckpt_proto(ckpt_file_name, dec_key, dec_mode, crc_check):
