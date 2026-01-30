@@ -425,7 +425,7 @@ def transform_checkpoint_by_rank(rank_id, checkpoint_files_map, save_checkpoint_
     from mindspore.common.memory_snapshot import PerceptionManager #pylint:disable=C0415
     for rank, file_name in checkpoint_files_map.items():
         if PerceptionManager.has_instance() is not None:
-            ckpt_dict = ms.load_checkpoint(file_name, specified_rank_id=rank)
+            ckpt_dict = ms.load_checkpoint(file_name, specified_rank_id=rank, memory_snapshot=True)
         else:
             ckpt_dict = ms.load_checkpoint(file_name)
         for param_name, param in ckpt_dict.items():
@@ -449,7 +449,8 @@ def transform_checkpoint_by_rank(rank_id, checkpoint_files_map, save_checkpoint_
                                                           param_attr_dict, src_strategy_list, dst_strategy_list,
                                                           param_type_dict)
     if PerceptionManager.has_instance() is not None:
-        ms.save_checkpoint(transform_param_list, save_checkpoint_file_name, specified_rank_id=rank_id)
+        ms.save_checkpoint(transform_param_list, save_checkpoint_file_name, specified_rank_id=rank_id,
+                           memory_snapshot=True)
     else:
         ms.save_checkpoint(transform_param_list, save_checkpoint_file_name)
 

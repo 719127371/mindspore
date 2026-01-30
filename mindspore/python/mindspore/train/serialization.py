@@ -1513,6 +1513,7 @@ def load_checkpoint(ckpt_file_name, net=None, strict_load=False, filter_prefix=N
     dec_key = Validator.check_isinstance('dec_key', dec_key, (type(None), bytes))
     dec_mode = Validator.check_isinstance('dec_mode', dec_mode, str)
     crc_check = Validator.check_isinstance('crc_check', crc_check, bool)
+    memory_snapshot = False if memory_snapshot is None else memory_snapshot
     memory_snapshot = Validator.check_isinstance('memory_snapshot', memory_snapshot, bool)
     remove_redundancy = Validator.check_isinstance('remove_redundancy', remove_redundancy, bool)
     _check_load_checkpoint_unsupported_param(format, dec_key, dec_mode)
