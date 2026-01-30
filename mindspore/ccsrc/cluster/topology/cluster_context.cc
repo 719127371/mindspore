@@ -428,6 +428,45 @@ void ClusterContext::PostProcess() {
       MS_LOG(WARNING) << "This node could be redundant and is not successfully registered.";
     }
   }
+
+  const char* env_var = getenv("NODE_BACKUP_PATH");
+  if (env_var) {
+    std::string all_node_info = cgn->GetMetadata("get_node_info");
+    std::string file_path = std::string(env_var) + "/all_node_info.json";
+    std::ostringstream json_stream;
+    json_stream << "{\n";
+    std::istringstream iss(all_node_info);
+    std::string line;
+    bool first_entry = true;
+
+    while (std::getline(iss, line, ';')) {
+      if (!line.empty()) {
+        std::string host_ip, rank_id;
+        std::istringstream line_stream(line);
+        std::getline(line_stream, host_ip, ',');
+        std::getline(line_stream, rank_id, ',');
+        host_ip.erase(0, host_ip.find_first_not_of(" "));
+        rank_id.erase(0, rank_id.find_first_not_of(" "));
+        if (!rank_id.empty() && !host_ip.empty()) {
+          if (!first_entry) {
+            json_stream << ",\n";
+          }
+          json_stream << "  \"" << rank_id << "\": \"" << host_ip << "\"";
+          first_entry = false;
+        }
+      }
+    }
+    json_stream << "\n}";
+
+    std::ofstream outFile(file_path);
+    if (outFile.is_open()) {
+      outFile << json_stream.str();
+      outFile.close();
+      std::cout << "all_node_info written successfully to " << file_path << std::endl;
+    } else {
+      std::cerr << "Unable to open file: " << file_path << std::endl;
+    }
+  }
   MS_LOG(WARNING) << "This node " << node_id_ << " rank id: " << cgn->rank_id();
 
   // 2. Set this node's client ip address in this cluster.
