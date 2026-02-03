@@ -184,8 +184,8 @@ kernel::KernelModPtr PyBoostUtils::CreateKernelMod(const PrimitivePtr &prim, con
 
   auto &cache_helper = kernel::KernelModCache::GetInstance();
 
-  const auto &key = with_prim_attr ? cache_helper.GetPrimAttrKernelModKey(prim, device_name, inputs)
-                                   : cache_helper.GetKernelModKey(op_name, device_name, inputs);
+  const auto &key = with_prim_attr ? cache_helper.GetPrimAttrKernelModKey(prim, device_name, inputs, outputs)
+                                   : cache_helper.GetKernelModKey(op_name, device_name, inputs, outputs);
   auto kernel_mod = cache_helper.GetKernelMod(key);
   if (kernel_mod != nullptr) {
     return kernel_mod;

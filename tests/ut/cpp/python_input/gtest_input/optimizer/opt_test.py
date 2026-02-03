@@ -441,6 +441,85 @@ def test_arithmetic(tag):
     return fns[tag]
 
 
+def test_add_scalar_by_zero(tag):
+    """
+    Feature: arithmetic_simplify(Add by zero)
+    Description: Construct graphs for AddScalar/AddScalarTensor with "by zero" pattern.
+    Expectation: Used by C++ UT to verify AddScalar/AddScalarTensor can be eliminated when safe.
+    """
+    fns = FnDict()
+    add_scalar = Primitive('AddScalar')
+    add_scalar_tensor = Primitive('AddScalarTensor')
+
+    @fns
+    def before_add_scalar(x):
+        # AddScalar(x, 0, 1) -> x (when output type is identical to x type)
+        return add_scalar(x, 0, 1)
+
+    @fns
+    def before_add_scalar_tensor(x):
+        # AddScalarTensor(0, x, 1) -> x (when output type is identical to x type)
+        return add_scalar_tensor(0, x, 1)
+
+    @fns
+    def after(x):
+        return x
+
+    return fns[tag]
+
+
+def test_add_ext_by_zero(tag):
+    """
+    Feature: arithmetic_simplify(Add by zero)
+    Description: Construct graphs for AddExt with "by zero" pattern (float32 zero tensor).
+    Expectation: Used by C++ UT to verify AddExt can be eliminated when safe.
+    """
+    fns = FnDict()
+    add_ext = Primitive('AddExt')
+    zero = Tensor([[0, 0, 0], [0, 0, 0]], dtype=mstype.float32)
+
+    @fns
+    def before_add_ext(x):
+        # AddExt(x, 0, 1) -> x (when output type is identical to x type)
+        return add_ext(x, zero, 1)
+
+    @fns
+    def after(x):
+        return x
+
+    return fns[tag]
+
+
+def test_add_by_zero_alpha_not_one(tag):
+    """
+    Feature: arithmetic_simplify(Add by zero)
+    Description: Construct graphs for AddExt/AddScalar/AddScalarTensor with alpha != 1.
+    Expectation: Used by C++ UT to verify the "by zero" elimination does NOT apply when alpha is not 1.
+    """
+    fns = FnDict()
+    add_ext = Primitive('AddExt')
+    add_scalar = Primitive('AddScalar')
+    add_scalar_tensor = Primitive('AddScalarTensor')
+    zero_tensor = Tensor([[0, 0, 0], [0, 0, 0]], dtype=mstype.float32)
+
+    @fns
+    def before_add_ext_alpha_2(x):
+        # alpha != 1, should NOT be eliminated.
+        return add_ext(x, zero_tensor, 2)
+
+    @fns
+    def before_add_scalar_alpha_2(x):
+        # alpha != 1, should NOT be eliminated.
+        return add_scalar(x, 0, 2)
+
+    @fns
+    def before_add_scalar_tensor_alpha_2(x):
+        # alpha != 1, should NOT be eliminated.
+        return add_scalar_tensor(0, x, 2)
+
+    return fns[tag]
+
+
 def test_elim_cast_same_dtype(tag):
     """ test_elim_cast_same_dtype """
     fns = FnDict()
@@ -932,6 +1011,7 @@ def test_addn_zero(tag):
 
 
 def test_convert_switch_ops(tag):
+    """Generate before/after graphs for switch-conversion optimization."""
     fns = FnDict()
     ge_switch = Primitive('GeSwitch')
     merge = Primitive('Merge')
@@ -1044,6 +1124,7 @@ def test_reducesum_one(tag):
 
 
 def test_print_tuple_wrapper(tag):
+    """Generate graphs for Print tuple-wrapper optimization patterns."""
     fns = FnDict()
     print_ = Primitive('Print')
     make_tuple = Primitive('MakeTuple')
@@ -1073,6 +1154,7 @@ def test_print_tuple_wrapper(tag):
 
 # pylint: disable=unnecessary-semicolon
 def test_constant_duplicate_mul(tag):
+    """Generate graphs for duplicated-mul constant folding/rewriting patterns."""
     fns = FnDict()
     Mul = Primitive('Mul')
     Sqrt = Primitive('Sqrt')
@@ -1105,6 +1187,7 @@ def test_constant_duplicate_mul(tag):
 
 
 def test_adjust_allreduce_mul_add(tag):
+    """Generate graphs for AllReduce + Mul + AddN adjustment optimization patterns."""
     fns = FnDict()
     Mul = Primitive('Mul')
     AddN = Primitive('AddN')

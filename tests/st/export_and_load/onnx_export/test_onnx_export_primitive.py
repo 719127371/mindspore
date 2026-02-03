@@ -726,9 +726,11 @@ class MeshgridNet(nn.Cell):
         super().__init__()
         self.meshgrid_op = gen.Meshgrid(indexing)
 
+    # Note: `Tensor + Scalar` has been replaced by `AddScalar`, and ONNX exports do not yet support this operation.
+    # Use `ms.ops.add` to force the `Add` op (instead of Python `+`) for ONNX export.
     def construct(self, inputs):
         x, y, z = inputs
-        x = x + 1
+        x = ms.ops.add(x, 1)
         a = (x, y, z)
         return self.meshgrid_op(a)
 
@@ -847,12 +849,14 @@ class ArgMaxWithValueNet(nn.Cell):
         super().__init__()
         self.argmaxwithvalue_op = ops.ArgMaxWithValue(keep_dims=True)
 
+    # Note: `Tensor + Scalar` has been replaced by `AddScalar`, and ONNX exports do not yet support this operation.
+    # Use `ms.ops.add` to force ONNX exports to use the `Add` operation (instead of Python's `+`).
     def construct(self, x, flag):
         if flag == 0:
             return self.argmaxwithvalue_op(x)
         arg, value = self.argmaxwithvalue_op(x)
-        arg = arg + 1
-        value = value + 1
+        arg = ms.ops.add(arg, 1)
+        value = ms.ops.add(value, 1)
         if flag == 1:
             return arg, value
         if flag == 2:

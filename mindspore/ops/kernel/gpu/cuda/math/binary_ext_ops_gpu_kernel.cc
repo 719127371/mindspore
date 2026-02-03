@@ -108,6 +108,203 @@ std::vector<KernelAttr> BroadcastExtOptGpuKernelMod::GetOpSupport() {
   {KernelAttr().AddInputAttr(NUM_TYPE).AddInputAttr(NUM_TYPE).AddInputAttr(ALPHA_NUM_TYPE).AddOutputAttr(NUM_TYPE), \
    &BroadcastExtOptGpuKernelMod::LaunchKernel<OP_TYPE, TYPE, TYPE, ALPHA_TYPE, TYPE>}
 
+#define MS_REG_BROADCAST_OP_MIX_TYPE_EXT(OP_TYPE, IN0_NUM, IN1_NUM, OUT_NUM, IN0_T, IN1_T, OUT_T, ALPHA_T, ALPHA_NUM) \
+  {KernelAttr().AddInputAttr(IN0_NUM).AddInputAttr(IN1_NUM).AddInputAttr(ALPHA_NUM).AddOutputAttr(OUT_NUM),           \
+   &BroadcastExtOptGpuKernelMod::LaunchKernel<OP_TYPE, IN0_T, IN1_T, ALPHA_T, OUT_T>}
+
+#define MS_REG_BROADCAST_OP_MIX_SYM_TYPE_EXT(OP_TYPE, A_NUM, B_NUM, OUT_NUM, A_T, B_T, OUT_T, ALPHA_T, ALPHA_NUM) \
+  MS_REG_BROADCAST_OP_MIX_TYPE_EXT(OP_TYPE, A_NUM, B_NUM, OUT_NUM, A_T, B_T, OUT_T, ALPHA_T, ALPHA_NUM),          \
+    MS_REG_BROADCAST_OP_MIX_TYPE_EXT(OP_TYPE, B_NUM, A_NUM, OUT_NUM, B_T, A_T, OUT_T, ALPHA_T, ALPHA_NUM)
+
+#define MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, A_NUM, B_NUM, OUT_NUM, A_T, B_T, OUT_T)                  \
+  MS_REG_BROADCAST_OP_MIX_SYM_TYPE_EXT(OP_TYPE, A_NUM, B_NUM, OUT_NUM, A_T, B_T, OUT_T, float, kNumberTypeFloat32), \
+    MS_REG_BROADCAST_OP_MIX_SYM_TYPE_EXT(OP_TYPE, A_NUM, B_NUM, OUT_NUM, A_T, B_T, OUT_T, int64_t, kNumberTypeInt64)
+
+#define MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, A_NUM, B_NUM, OUT_NUM, A_T, B_T, OUT_T) \
+  MS_REG_BROADCAST_OP_MIX_SYM_TYPE_EXT(OP_TYPE, A_NUM, B_NUM, OUT_NUM, A_T, B_T, OUT_T, int64_t, kNumberTypeInt64)
+
+// MIX dtype registrations (tensor + tensor promotion), aligned with CPU AddExt, excluding bfloat16.
+#define MS_REG_BROADCAST_OP_EXT_MIX_TYPE(OP_TYPE)                                                                      \
+  /* float promotions */                                                                                               \
+  MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeFloat32, kNumberTypeFloat32, half, \
+                                            float, float),                                                             \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeFloat64, kNumberTypeFloat64,     \
+                                              half, double, double),                                                   \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat32, kNumberTypeFloat64, kNumberTypeFloat64,     \
+                                              float, double, double),                                                  \
+                                                                                                                       \
+    /* float + int/uint */                                                                                             \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeInt8, kNumberTypeFloat16, half,  \
+                                              int8_t, half),                                                           \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeUInt8, kNumberTypeFloat16, half, \
+                                              uint8_t, half),                                                          \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeUInt16, kNumberTypeFloat16,      \
+                                              half, uint16_t, half),                                                   \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeUInt32, kNumberTypeFloat16,      \
+                                              half, uint32_t, half),                                                   \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeUInt64, kNumberTypeFloat16,      \
+                                              half, uint64_t, half),                                                   \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeInt16, kNumberTypeFloat16, half, \
+                                              int16_t, half),                                                          \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeInt32, kNumberTypeFloat16, half, \
+                                              int32_t, half),                                                          \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeInt64, kNumberTypeFloat16, half, \
+                                              int64_t, half),                                                          \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat32, kNumberTypeInt8, kNumberTypeFloat32, float, \
+                                              int8_t, float),                                                          \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat32, kNumberTypeUInt8, kNumberTypeFloat32,       \
+                                              float, uint8_t, float),                                                  \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat32, kNumberTypeUInt16, kNumberTypeFloat32,      \
+                                              float, uint16_t, float),                                                 \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat32, kNumberTypeUInt32, kNumberTypeFloat32,      \
+                                              float, uint32_t, float),                                                 \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat32, kNumberTypeUInt64, kNumberTypeFloat32,      \
+                                              float, uint64_t, float),                                                 \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat32, kNumberTypeInt16, kNumberTypeFloat32,       \
+                                              float, int16_t, float),                                                  \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat32, kNumberTypeInt32, kNumberTypeFloat32,       \
+                                              float, int32_t, float),                                                  \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat32, kNumberTypeInt64, kNumberTypeFloat32,       \
+                                              float, int64_t, float),                                                  \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat64, kNumberTypeInt8, kNumberTypeFloat64,        \
+                                              double, int8_t, double),                                                 \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat64, kNumberTypeUInt8, kNumberTypeFloat64,       \
+                                              double, uint8_t, double),                                                \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat64, kNumberTypeUInt16, kNumberTypeFloat64,      \
+                                              double, uint16_t, double),                                               \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat64, kNumberTypeUInt32, kNumberTypeFloat64,      \
+                                              double, uint32_t, double),                                               \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat64, kNumberTypeUInt64, kNumberTypeFloat64,      \
+                                              double, uint64_t, double),                                               \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat64, kNumberTypeInt16, kNumberTypeFloat64,       \
+                                              double, int16_t, double),                                                \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat64, kNumberTypeInt32, kNumberTypeFloat64,       \
+                                              double, int32_t, double),                                                \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat64, kNumberTypeInt64, kNumberTypeFloat64,       \
+                                              double, int64_t, double),                                                \
+                                                                                                                       \
+    /* bool mixing */                                                                                                  \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeBool, kNumberTypeFloat16, kNumberTypeFloat16, bool,  \
+                                              half, half),                                                             \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeBool, kNumberTypeFloat32, kNumberTypeFloat32, bool,  \
+                                              float, float),                                                           \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeBool, kNumberTypeFloat64, kNumberTypeFloat64, bool,  \
+                                              double, double),                                                         \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeBool, kNumberTypeComplex64, kNumberTypeComplex64,    \
+                                              bool, Complex<float>, Complex<float>),                                   \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeBool, kNumberTypeComplex128, kNumberTypeComplex128,  \
+                                              bool, Complex<double>, Complex<double>),                                 \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeBool, kNumberTypeInt8, kNumberTypeInt8, bool, int8_t,    \
+                                          int8_t),                                                                     \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeBool, kNumberTypeUInt8, kNumberTypeUInt8, bool, uint8_t, \
+                                          uint8_t),                                                                    \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeBool, kNumberTypeInt16, kNumberTypeInt16, bool, int16_t, \
+                                          int16_t),                                                                    \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeBool, kNumberTypeInt32, kNumberTypeInt32, bool, int32_t, \
+                                          int32_t),                                                                    \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeBool, kNumberTypeInt64, kNumberTypeInt64, bool, int64_t, \
+                                          int64_t),                                                                    \
+                                                                                                                       \
+    /* integral-only promotions (alpha=int64 only) */                                                                  \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeInt16, kNumberTypeInt32, kNumberTypeInt32, int16_t,      \
+                                          int32_t, int32_t),                                                           \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeInt16, kNumberTypeInt64, kNumberTypeInt64, int16_t,      \
+                                          int64_t, int64_t),                                                           \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeInt16, kNumberTypeInt8, kNumberTypeInt16, int16_t,       \
+                                          int8_t, int16_t),                                                            \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeInt16, kNumberTypeUInt8, kNumberTypeInt16, int16_t,      \
+                                          uint8_t, int16_t),                                                           \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeInt32, kNumberTypeInt64, kNumberTypeInt64, int32_t,      \
+                                          int64_t, int64_t),                                                           \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeInt32, kNumberTypeInt8, kNumberTypeInt32, int32_t,       \
+                                          int8_t, int32_t),                                                            \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeInt32, kNumberTypeUInt8, kNumberTypeInt32, int32_t,      \
+                                          uint8_t, int32_t),                                                           \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeInt64, kNumberTypeInt8, kNumberTypeInt64, int64_t,       \
+                                          int8_t, int64_t),                                                            \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeInt64, kNumberTypeUInt8, kNumberTypeInt64, int64_t,      \
+                                          uint8_t, int64_t),                                                           \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_I64(OP_TYPE, kNumberTypeInt8, kNumberTypeUInt8, kNumberTypeInt16, int8_t,        \
+                                          uint8_t, int16_t),                                                           \
+                                                                                                                       \
+    /* complex promotions */                                                                                           \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex128, kNumberTypeFloat64,                      \
+                                              kNumberTypeComplex128, Complex<double>, double, Complex<double>),        \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex128, kNumberTypeComplex64,                    \
+                                              kNumberTypeComplex128, Complex<double>, Complex<float>,                  \
+                                              Complex<double>),                                                        \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex64, kNumberTypeFloat64,                       \
+                                              kNumberTypeComplex128, Complex<float>, double, Complex<double>),         \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex128, kNumberTypeFloat32,                      \
+                                              kNumberTypeComplex128, Complex<double>, float, Complex<double>),         \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex128, kNumberTypeFloat16,                      \
+                                              kNumberTypeComplex128, Complex<double>, half, Complex<double>),          \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex64, kNumberTypeFloat32, kNumberTypeComplex64, \
+                                              Complex<float>, float, Complex<float>),                                  \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex64, kNumberTypeFloat16, kNumberTypeComplex64, \
+                                              Complex<float>, half, Complex<float>),                                   \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex64, kNumberTypeInt8, kNumberTypeComplex64,    \
+                                              Complex<float>, int8_t, Complex<float>),                                 \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex64, kNumberTypeUInt8, kNumberTypeComplex64,   \
+                                              Complex<float>, uint8_t, Complex<float>),                                \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex64, kNumberTypeInt16, kNumberTypeComplex64,   \
+                                              Complex<float>, int16_t, Complex<float>),                                \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex64, kNumberTypeInt32, kNumberTypeComplex64,   \
+                                              Complex<float>, int32_t, Complex<float>),                                \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex64, kNumberTypeInt64, kNumberTypeComplex64,   \
+                                              Complex<float>, int64_t, Complex<float>),                                \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex128, kNumberTypeInt8, kNumberTypeComplex128,  \
+                                              Complex<double>, int8_t, Complex<double>),                               \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex128, kNumberTypeUInt8, kNumberTypeComplex128, \
+                                              Complex<double>, uint8_t, Complex<double>),                              \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex128, kNumberTypeInt16, kNumberTypeComplex128, \
+                                              Complex<double>, int16_t, Complex<double>),                              \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex128, kNumberTypeInt32, kNumberTypeComplex128, \
+                                              Complex<double>, int32_t, Complex<double>),                              \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex128, kNumberTypeInt64, kNumberTypeComplex128, \
+                                              Complex<double>, int64_t, Complex<double>)
+
+// Scalar-tensor(0-d Tensor) keep-out registrations, aligned with CPU AddExt, excluding bfloat16.
+#define MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, OUT_NUM, OTH_NUM, OUT_T, OTH_T)                \
+  MS_REG_BROADCAST_OP_MIX_SYM_TYPE_EXT(OP_TYPE, OUT_NUM, OTH_NUM, OUT_NUM, OUT_T, OTH_T, OUT_T, int64_t, \
+                                       kNumberTypeInt64)
+
+#define MS_REG_BROADCAST_OP_EXT_SCALAR_TENSOR_KEEP_TYPE(OP_TYPE)                                                       \
+  MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeFloat32, kNumberTypeFloat16, half, \
+                                            float, half),                                                              \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeFloat64, kNumberTypeFloat16,     \
+                                              half, double, half),                                                     \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat32, kNumberTypeFloat64, kNumberTypeFloat32,     \
+                                              float, double, float),                                                   \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex64, kNumberTypeFloat64, kNumberTypeComplex64, \
+                                              Complex<float>, double, Complex<float>),                                 \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeComplex64, kNumberTypeComplex128,                    \
+                                              kNumberTypeComplex64, Complex<float>, Complex<double>, Complex<float>),  \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat32, kNumberTypeComplex128,                      \
+                                              kNumberTypeComplex64, float, Complex<double>, Complex<float>),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_ALPHA_F32_I64(OP_TYPE, kNumberTypeFloat16, kNumberTypeComplex128,                      \
+                                              kNumberTypeComplex64, half, Complex<double>, Complex<float>),            \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt8, kNumberTypeUInt8, int8_t, uint8_t),             \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt8, kNumberTypeInt16, int8_t, int16_t),             \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt8, kNumberTypeInt32, int8_t, int32_t),             \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt8, kNumberTypeInt64, int8_t, int64_t),             \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt16, kNumberTypeInt8, int16_t, int8_t),             \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt16, kNumberTypeInt32, int16_t, int32_t),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt16, kNumberTypeInt64, int16_t, int64_t),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt16, kNumberTypeUInt8, int16_t, uint8_t),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt32, kNumberTypeInt8, int32_t, int8_t),             \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt32, kNumberTypeInt16, int32_t, int16_t),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt32, kNumberTypeInt64, int32_t, int64_t),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt32, kNumberTypeUInt8, int32_t, uint8_t),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt64, kNumberTypeInt8, int64_t, int8_t),             \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt64, kNumberTypeInt16, int64_t, int16_t),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt64, kNumberTypeInt32, int64_t, int32_t),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeInt64, kNumberTypeUInt8, int64_t, uint8_t),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeUInt8, kNumberTypeInt8, uint8_t, int8_t),             \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeUInt8, kNumberTypeInt16, uint8_t, int16_t),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeUInt8, kNumberTypeInt32, uint8_t, int32_t),           \
+    MS_REG_BROADCAST_OP_MIX_SYM_KEEP_OUT_I64(OP_TYPE, kNumberTypeUInt8, kNumberTypeInt64, uint8_t, int64_t)
+
 #define MS_REG_BROADCAST_OP_ALL_TYPE_EXT(OP_TYPE)                                                                  \
   MS_REG_BROADCAST_OP_SAME_TYPE_EXT(OP_TYPE, kNumberTypeBool, bool, int64_t, kNumberTypeInt64),                    \
     MS_REG_BROADCAST_OP_SAME_TYPE_EXT(OP_TYPE, kNumberTypeUInt8, uint8_t, int64_t, kNumberTypeInt64),              \
@@ -131,7 +328,12 @@ std::vector<KernelAttr> BroadcastExtOptGpuKernelMod::GetOpSupport() {
 
 std::map<std::string, std::vector<std::pair<KernelAttr, BroadcastExtOptGpuKernelMod::BroadCastFunc>>>
   BroadcastExtOptGpuKernelMod::supported_type_map_ = {
-    {"AddExt", {MS_REG_BROADCAST_OP_ALL_TYPE_EXT(BinaryOpType::kAddExt)}},
+    {"AddExt",
+     {MS_REG_BROADCAST_OP_ALL_TYPE_EXT(BinaryOpType::kAddExt),
+      // For bool output, torch.add supports boolean alpha in addition to int64 alpha.
+      MS_REG_BROADCAST_OP_SAME_TYPE_EXT(BinaryOpType::kAddExt, kNumberTypeBool, bool, bool, kNumberTypeBool),
+      MS_REG_BROADCAST_OP_EXT_MIX_TYPE(BinaryOpType::kAddExt),
+      MS_REG_BROADCAST_OP_EXT_SCALAR_TENSOR_KEEP_TYPE(BinaryOpType::kAddExt)}},
     {"SubExt", {MS_REG_BROADCAST_OP_ALL_TYPE_EXT(BinaryOpType::kSubExt)}},
 };
 

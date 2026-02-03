@@ -18,6 +18,8 @@
 #include "utils/shape_utils.h"
 #include "utils/ms_context.h"
 #include "infer/ops_func_impl/matmul_ext.h"
+#include "infer/ops_func_impl/add_sub_ext.h"
+#include "infer/ops_func_impl/add_sub_scalar.h"
 #include "ops_utils/op_utils.h"
 #include "include/op_enum.h"
 
@@ -39,43 +41,57 @@ NodePtr Expand(FallbackIRBuilder *ib, NodePtr tensor, size_t ndim) {
 }
 }  // namespace
 REG_FALLBACK_BUILDER("AddExt").SetBody(BODYFUNC(ib) {
-  auto x = ib->GetInput(kIndex0);
-  auto y = ib->GetInput(kIndex1);
+  auto input = ib->GetInput(kIndex0);
+  auto other = ib->GetInput(kIndex1);
   auto alpha = ib->GetInput(kIndex2);
-  if (x->dtype()->type_id() == kNumberTypeBool) {
-    return {};
-  }
-  auto alpha_tensor = ib->Cast(ib->ScalarToTensor(alpha, x->dtype()), y->dtype());
-  return {x + y * alpha_tensor};
+
+  auto input_type = ib->GetDtype(input)->type_id();
+  auto other_type = ib->GetDtype(other)->type_id();
+  auto alpha_type = ib->GetDtype(alpha)->type_id();
+
+  auto promote_type = ops::AddSubExtPromoteType("AddExt", input_type, other_type, alpha_type);
+  auto promote_type_ptr = TypeIdToType(promote_type);
+  auto input_cast = ib->Cast(input, promote_type_ptr);
+  auto other_cast = ib->Cast(other, promote_type_ptr);
+  auto alpha_cast = ib->ScalarToTensor(alpha, promote_type_ptr);
+
+  return {ib->Add(input_cast, ib->Mul(other_cast, alpha_cast))};
 });
 
 REG_FALLBACK_BUILDER("AddScalar").SetBody(BODYFUNC(ib) {
-  auto x = ib->GetInput(kIndex0);
-  auto y = ib->GetInput(kIndex1);
+  auto input = ib->GetInput(kIndex0);
+  auto other = ib->GetInput(kIndex1);
   auto alpha = ib->GetInput(kIndex2);
 
-  auto x_type = ib->GetDtype(x)->type_id();
-  auto y_type = ib->GetDtype(y)->type_id();
-  if ((y_type == kNumberTypeFloat32 || y_type == kNumberTypeInt64) &&
-      (x_type == kNumberTypeUInt16 || x_type == kNumberTypeUInt32 || x_type == kNumberTypeUInt64)) {
-    MS_EXCEPTION(TypeError) << "Type implicit conversion between Tensor[" << TypeIdToString(x_type) << "] and "
-                            << TypeIdToString(y_type) << " is not supported.";
-  }
+  auto input_type = ib->GetDtype(input)->type_id();
+  auto other_type = ib->GetDtype(other)->type_id();
+  auto alpha_type = ib->GetDtype(alpha)->type_id();
 
-  std::set<TypeId> kSet = {kNumberTypeUInt8, kNumberTypeInt8, kNumberTypeInt16, kNumberTypeInt32, kNumberTypeInt64};
-  auto promote_type = TypeIdToType(kNumberTypeFloat32);
-  if ((kSet.find(x_type) != kSet.end()) && y_type == kNumberTypeFloat32) {
-    promote_type = TypeIdToType(kNumberTypeFloat32);
-  } else if (x_type == kNumberTypeBool && (y_type == kNumberTypeFloat32 || y_type == kNumberTypeInt64)) {
-    promote_type = TypeIdToType(y_type);
-  } else {
-    promote_type = TypeIdToType(x_type);
-  }
-  auto x_cast = ib->Cast(x, promote_type);
-  auto y_cast = ib->ScalarToTensor(y, promote_type);
-  auto alpha_cast = ib->ScalarToTensor(alpha, promote_type);
+  auto promote_type = ops::AddSubScalarPromoteType("AddScalar", input_type, other_type, alpha_type);
+  auto promote_type_ptr = TypeIdToType(promote_type);
+  auto input_cast = ib->Cast(input, promote_type_ptr);
+  auto other_cast = ib->ScalarToTensor(other, promote_type_ptr);
+  auto alpha_cast = ib->ScalarToTensor(alpha, promote_type_ptr);
 
-  return {ib->Add(x_cast, ib->Mul(y_cast, alpha_cast))};
+  return {ib->Add(input_cast, ib->Mul(other_cast, alpha_cast))};
+});
+
+REG_FALLBACK_BUILDER("AddScalarTensor").SetBody(BODYFUNC(ib) {
+  auto input = ib->GetInput(kIndex0);
+  auto other = ib->GetInput(kIndex1);
+  auto alpha = ib->GetInput(kIndex2);
+
+  auto input_type = ib->GetDtype(input)->type_id();
+  auto other_type = ib->GetDtype(other)->type_id();
+  auto alpha_type = ib->GetDtype(alpha)->type_id();
+
+  auto promote_type = ops::AddSubScalarPromoteType("AddScalarTensor", other_type, input_type, alpha_type);
+  auto promote_type_ptr = TypeIdToType(promote_type);
+  auto input_cast = ib->ScalarToTensor(input, promote_type_ptr);
+  auto other_cast = ib->Cast(other, promote_type_ptr);
+  auto alpha_cast = ib->ScalarToTensor(alpha, promote_type_ptr);
+
+  return {ib->Add(input_cast, ib->Mul(other_cast, alpha_cast))};
 });
 
 REG_FALLBACK_BUILDER("SubScalar").SetBody(BODYFUNC(ib) {

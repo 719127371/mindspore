@@ -20,14 +20,14 @@ import tempfile
 import time
 import json
 
-from mindspore import Tensor, nn, _c_expression, context
+from mindspore import Tensor, nn, _c_expression, context, ops
 from pathlib import Path
 from tests.mark_utils import arg_mark
 
 
 class Net(nn.Cell):
     def construct(self, x, y):
-        return x + y
+        return ops.add(x, y)
 
 
 def generate_e2edump_json(dump_path, json_file_name, extra_settings_func=None):
@@ -135,7 +135,8 @@ def compare_multi_data(net, dtype, dump_path, init_iter=0):
                                 "rank_0" / "Net" / "0" / str(continue_iter))
 
 
-@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', essential_mark='essential', mem_peak=2048.01)
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', essential_mark='essential',
+          mem_peak=2048.01)
 def test_dump_init_iter():
     """
     Feature: dump config initial_iteration
@@ -165,7 +166,8 @@ def test_dump_init_iter():
             del os.environ['MINDSPORE_DUMP_CONFIG']
 
 
-@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', essential_mark='essential', mem_peak=2048.0)
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', essential_mark='essential',
+          mem_peak=2048.0)
 def test_dump_user_step():
     """
     Feature: Update steps through Calling functions

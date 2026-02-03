@@ -183,6 +183,7 @@ class OpSampleInput:
             convert_half_to_float: Optional[bool] = False,
             convert_extra_uint: Optional[bool] = False,
             convert_scalar_to_tensor: Optional[bool] = False,
+            keep_origin_dtype: Optional[bool] = False,
     ):
         """Convert MindSpore tensors and dtypes to PyTorch counterparts.
 
@@ -190,6 +191,8 @@ class OpSampleInput:
             convert_half_to_float: Cast float16 to float32 for reference backends.
             convert_extra_uint: Convert extra uint dtypes to supported types.
             convert_scalar_to_tensor : Convert scalar dtypes to supported types.
+            keep_origin_dtype: Keep the original dtype of the tensor.
+                               If True, convert_half_to_float and convert_extra_uint will be ignored.
         Returns:
             A new OpSampleInput converted for PyTorch execution.
         """
@@ -208,10 +211,27 @@ class OpSampleInput:
                 ms.complex128: torch.complex128,
                 ms.bfloat16: torch.bfloat16,
             }
+
+            try:
+                from torch import uint16, uint32, uint64
+                msdtype_to_torch_dtype_dict.update({
+                    ms.uint16: torch.uint16,
+                    ms.uint32: torch.uint32,
+                    ms.uint64: torch.uint64,
+                })
+            except ImportError:
+                pass
+
             return msdtype_to_torch_dtype_dict[msdtype]
 
         def _astorch(x):
             if isinstance(x, ms.Tensor):
+                if keep_origin_dtype:
+                    np_arr = ms_asnumpy(x)
+                    if x.dtype in (ms.uint16, ms.uint32, ms.uint64):
+                        np_arr = np_arr.astype(np.int64)
+                    return torch.tensor(np_arr, dtype=_dtype_to_torch_dtype(x.dtype))
+
                 np_arr = ms_asnumpy(x,
                                     convert_half_to_float=convert_half_to_float,
                                     convert_extra_uint=convert_extra_uint)
@@ -282,7 +302,7 @@ class OpSampleInput:
                f"op_args={print_func(self.op_args)},\n" + \
                f"op_kwargs={print_func(self.op_kwargs)},\n" + \
                f"sample_name={print_func(self.sample_name)},\n" + \
-               f"loss={print_func(self.loss)})"
+               (f"loss={print_func(self.loss)})" if self.loss is not None else ")")
 
 
 class OpErrorInput:

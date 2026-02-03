@@ -108,6 +108,16 @@ const std::set<TypeId> common_integral_type_ids = {kNumberTypeInt8,   kNumberTyp
 const std::set<TypeId> common_float_type_ids = {kNumberTypeFloat16, kNumberTypeFloat32, kNumberTypeFloat64,
                                                 kNumberTypeBFloat16};
 
+static inline bool IsBoolType(TypeId type_id) { return type_id == kNumberTypeBool; }
+static inline bool IsIntegralType(TypeId type_id) { return common_integral_type_ids.count(type_id) != 0; }
+static inline bool IsFloatingType(TypeId type_id) { return common_float_type_ids.count(type_id) != 0; }
+static inline bool IsComplexType(TypeId type_id) {
+  return type_id == kNumberTypeComplex64 || type_id == kNumberTypeComplex128;
+}
+static inline bool IsLimitedSupportedUIntType(TypeId type_id) {
+  return type_id == kNumberTypeUInt16 || type_id == kNumberTypeUInt32 || type_id == kNumberTypeUInt64;
+}
+
 const std::set<TypeId> all_type_ids = {
   kNumberTypeBool,      kNumberTypeInt,        kNumberTypeInt8,    kNumberTypeInt16,   kNumberTypeInt32,
   kNumberTypeInt64,     kNumberTypeUInt,       kNumberTypeUInt8,   kNumberTypeUInt16,  kNumberTypeUInt32,
@@ -235,26 +245,26 @@ inline int64_t PadModeStringToInt(const std::string &pad) {
 }
 
 static inline TypeId PromoteType(TypeId a, TypeId b, const std::string &op_name) {
-  const auto f32 = kNumberTypeFloat32;
-  const auto f16 = kNumberTypeFloat16;
-  const auto f64 = kNumberTypeFloat64;
+  const auto _f32 = kNumberTypeFloat32;
+  const auto _f16 = kNumberTypeFloat16;
+  const auto _f64 = kNumberTypeFloat64;
   const auto bf16 = kNumberTypeBFloat16;
-  const auto s8 = kNumberTypeInt8;
-  const auto u8 = kNumberTypeUInt8;
-  const auto s16 = kNumberTypeInt16;
-  const auto u16 = kNumberTypeUInt16;
-  const auto s32 = kNumberTypeInt32;
-  const auto u32 = kNumberTypeUInt32;
-  const auto s64 = kNumberTypeInt64;
-  const auto u64 = kNumberTypeUInt64;
-  const auto b1 = kNumberTypeBool;
-  const auto c64 = kNumberTypeComplex64;
+  const auto __s8 = kNumberTypeInt8;
+  const auto __u8 = kNumberTypeUInt8;
+  const auto _s16 = kNumberTypeInt16;
+  const auto _u16 = kNumberTypeUInt16;
+  const auto _s32 = kNumberTypeInt32;
+  const auto _u32 = kNumberTypeUInt32;
+  const auto _s64 = kNumberTypeInt64;
+  const auto _u64 = kNumberTypeUInt64;
+  const auto __b1 = kNumberTypeBool;
+  const auto _c64 = kNumberTypeComplex64;
   const auto c128 = kNumberTypeComplex128;
-  const auto ud = kTypeUnknown;
+  const auto udef = kTypeUnknown;
 
-  static std::unordered_map<TypeId, size_t> typeid_idx = {{f32, 0},  {f16, 1},  {f64, 2}, {bf16, 3}, {s8, 4},
-                                                          {u8, 5},   {s16, 6},  {u16, 7}, {s32, 8},  {u32, 9},
-                                                          {s64, 10}, {u64, 11}, {b1, 12}, {c64, 13}, {c128, 14}};
+  static std::unordered_map<TypeId, size_t> typeid_idx = {{_f32, 0},  {_f16, 1},  {_f64, 2},  {bf16, 3},  {__s8, 4},
+                                                          {__u8, 5},  {_s16, 6},  {_u16, 7},  {_s32, 8},  {_u32, 9},
+                                                          {_s64, 10}, {_u64, 11}, {__b1, 12}, {_c64, 13}, {c128, 14}};
   if (typeid_idx.find(a) == typeid_idx.end()) {
     MS_EXCEPTION(TypeError) << "For Op[" << op_name << "], the type " << TypeIdToString(a) << "is invalid";
   }
@@ -266,27 +276,28 @@ static inline TypeId PromoteType(TypeId a, TypeId b, const std::string &op_name)
   }
 
   static const std::vector<std::vector<TypeId>> promote_types_lookup = {
-    /*         f32  f16  f64  bf16  s8  u8  s16  u16  s32  u32  s64  u64  b1 c64  c128 */
-    /* f32 */ {f32, f32, f64, f32, f32, f32, f32, ud, f32, ud, f32, ud, f32, c64, c128},
-    /* f16 */ {f32, f16, f64, f32, f16, f16, f16, ud, f16, ud, f16, ud, f16, c64, c128},
-    /* f64 */ {f64, f64, f64, f64, f64, f64, f64, ud, f64, ud, f64, ud, f64, c128, c128},
-    /* bf16*/ {f32, f32, f64, bf16, bf16, bf16, bf16, ud, bf16, ud, bf16, ud, bf16, c64, c128},
-    /* s8  */ {f32, f16, f64, bf16, s8, s16, s16, ud, s32, ud, s64, ud, s8, c64, c128},
-    /* u8  */ {f32, f16, f64, bf16, s16, u8, s16, ud, s32, ud, s64, ud, u8, c64, c128},
-    /* s16 */ {f32, f16, f64, bf16, s16, s16, s16, ud, s32, ud, s64, ud, s16, c64, c128},
-    /* u16 */ {ud, ud, ud, ud, ud, ud, ud, u16, ud, ud, ud, ud, ud, ud, ud},
-    /* s32 */ {f32, f16, f64, bf16, s32, s32, s32, ud, s32, ud, s64, ud, s32, c64, c128},
-    /* u32 */ {ud, ud, ud, ud, ud, ud, ud, ud, ud, u32, ud, ud, ud, ud, ud},
-    /* s64 */ {f32, f16, f64, bf16, s64, s64, s64, ud, s64, ud, s64, ud, s64, c64, c128},
-    /* u64 */ {ud, ud, ud, ud, ud, ud, ud, ud, ud, ud, ud, u64, ud, ud, ud},
-    /* b1  */ {f32, f16, f64, bf16, s8, u8, s16, ud, s32, ud, s64, ud, b1, c64, c128},
-    /* c64 */ {c64, c64, c128, c64, c64, c64, c64, ud, c64, ud, c64, ud, c64, c64, c128},
-    /* c128*/ {c128, c128, c128, c128, c128, c128, c128, ud, c128, ud, c128, ud, c128, c128, c128},
+    /*          _f32  _f16  _f64  bf16  __s8  __u8  _s16  _u16  _s32  _u32  _s64  _u64  __b1  _c64  c128 */
+    /* _f32 */ {_f32, _f32, _f64, _f32, _f32, _f32, _f32, _f32, _f32, _f32, _f32, _f32, _f32, _c64, c128},
+    /* _f16 */ {_f32, _f16, _f64, _f32, _f16, _f16, _f16, _f16, _f16, _f16, _f16, _f16, _f16, _c64, c128},
+    /* _f64 */ {_f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, c128, c128},
+    /* bf16 */ {_f32, _f32, _f64, bf16, bf16, bf16, bf16, bf16, bf16, bf16, bf16, bf16, bf16, _c64, c128},
+    /* __s8 */ {_f32, _f16, _f64, bf16, __s8, _s16, _s16, udef, _s32, udef, _s64, udef, __s8, _c64, c128},
+    /* __u8 */ {_f32, _f16, _f64, bf16, _s16, __u8, _s16, udef, _s32, udef, _s64, udef, __u8, _c64, c128},
+    /* _s16 */ {_f32, _f16, _f64, bf16, _s16, _s16, _s16, udef, _s32, udef, _s64, udef, _s16, _c64, c128},
+    /* _u16 */ {_f32, _f16, _f64, bf16, udef, udef, udef, _u16, udef, udef, udef, udef, udef, udef, udef},
+    /* _s32 */ {_f32, _f16, _f64, bf16, _s32, _s32, _s32, udef, _s32, udef, _s64, udef, _s32, _c64, c128},
+    /* _u32 */ {_f32, _f16, _f64, bf16, udef, udef, udef, udef, udef, _u32, udef, udef, udef, udef, udef},
+    /* _s64 */ {_f32, _f16, _f64, bf16, _s64, _s64, _s64, udef, _s64, udef, _s64, udef, _s64, _c64, c128},
+    /* _u64 */ {_f32, _f16, _f64, bf16, udef, udef, udef, udef, udef, udef, udef, _u64, udef, udef, udef},
+    /* __b1 */ {_f32, _f16, _f64, bf16, __s8, __u8, _s16, udef, _s32, udef, _s64, udef, __b1, _c64, c128},
+    /* _c64 */ {_c64, _c64, c128, _c64, _c64, _c64, _c64, udef, _c64, udef, _c64, udef, _c64, _c64, c128},
+    /* c128 */ {c128, c128, c128, c128, c128, c128, c128, udef, c128, udef, c128, udef, c128, c128, c128},
   };
 
   auto return_type_id = promote_types_lookup[typeid_idx[a]][typeid_idx[b]];
-  if (return_type_id == ud) {
-    MS_EXCEPTION(TypeError) << "For Op[" << op_name << "], the promote output type is invalid";
+  if (return_type_id == udef) {
+    MS_EXCEPTION(TypeError) << "For Op[" << op_name << "], the promote output type is invalid. Attempted to promote "
+                            << TypeIdToString(a) << " and " << TypeIdToString(b) << ".";
   }
   return return_type_id;
 }

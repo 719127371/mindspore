@@ -126,13 +126,6 @@ class OpsFactory():
         self._convert_extra_uint = bool(set(self.supported_dtypes) & set(dtypes_extra_uint))
 
         self._convert_half_to_float = getattr(op_info, 'convert_half_to_float', False)
-        if not self._convert_half_to_float:
-            # if op does not support float16 on certain backend of benchmark,
-            # such as sum of torch gpu can't support float16.
-            # the float16 will be converted to float32 for benchmark calculation,
-            # and convert back to float16 for comparison. op of torch gpu don't support float16 usually.
-            self._convert_half_to_float = device == 'gpu'
-
         self._compare_method = op_info.compare_method
         self._default_golden_loss_func = op_info.default_golden_loss_func
         self._ascend_forward_loss_override = op_info.ascend_forward_loss_override
@@ -359,6 +352,21 @@ class OpsFactory():
             actual = _convert_910a_float_limit_to_inf(actual, expect, actual_dtype)
             actual = convert_tensor_to_nparray(actual)
             expect = convert_tensor_to_nparray(expect)
+
+            if not isinstance(actual, np.ndarray) and not isinstance(expect, np.ndarray):
+                assert type(actual) == type(expect), f"actual and expect are not ndarray, check type failed, " \
+                                                     f"but got {type(actual)} and {type(expect)}"
+                if isinstance(actual, float):
+                    if actual != expect:
+                        print("'actual' and 'expect' are both float, but they are not equal, "
+                              "it might be caused by float scalar in graph mode only has float32 precision right now.")
+                        abs_diff = abs(actual - expect)
+                        assert abs_diff < 1e-6, "actual and expect are both float, but they are not equal, " \
+                                                f"but got {actual} and {expect}"
+                else:
+                    assert actual == expect, "actual and expect are not ndarray, check value failed, " \
+                                             f"but got {actual} and {expect}"
+                return
 
             if self._convert_extra_uint:
                 # Normalize dtype pairs when one side has been cast to int64 for

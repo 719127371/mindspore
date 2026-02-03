@@ -288,38 +288,38 @@ cudaError_t BinaryExtOpWithBroadcastCudaFunc(const bool is_broadcast, const std:
     const std::vector<int64_t> &out_shape, uint64_t *in0, uint64_t *in1, uint64_t *out, size_t device_id,  \
     cudaStream_t cuda_stream)
 
-#define REGISTER_BINARY_OP_CUDA_DIV_INT_TYPE(op)                                                          \
-  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, int8_t, int8_t, float>(          \
+#define REGISTER_BINARY_OP_CUDA_DIV_INT_TYPE(op)                                                           \
+  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, int8_t, int8_t, float>(           \
     const bool is_broadcast, const std::vector<int64_t> &in0_shape, const std::vector<int64_t> &in1_shape, \
-    const std::vector<int64_t> &out_shape, int8_t *in0, int8_t *in1, float *out, size_t device_id,        \
+    const std::vector<int64_t> &out_shape, int8_t *in0, int8_t *in1, float *out, size_t device_id,         \
     cudaStream_t cuda_stream);                                                                             \
-  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, uint8_t, uint8_t, float>(       \
+  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, uint8_t, uint8_t, float>(         \
     const bool is_broadcast, const std::vector<int64_t> &in0_shape, const std::vector<int64_t> &in1_shape, \
-    const std::vector<int64_t> &out_shape, uint8_t *in0, uint8_t *in1, float *out, size_t device_id,     \
+    const std::vector<int64_t> &out_shape, uint8_t *in0, uint8_t *in1, float *out, size_t device_id,       \
     cudaStream_t cuda_stream);                                                                             \
-  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, int16_t, int16_t, float>(       \
+  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, int16_t, int16_t, float>(         \
     const bool is_broadcast, const std::vector<int64_t> &in0_shape, const std::vector<int64_t> &in1_shape, \
-    const std::vector<int64_t> &out_shape, int16_t *in0, int16_t *in1, float *out, size_t device_id,     \
+    const std::vector<int64_t> &out_shape, int16_t *in0, int16_t *in1, float *out, size_t device_id,       \
     cudaStream_t cuda_stream);                                                                             \
-  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, uint16_t, uint16_t, float>(    \
+  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, uint16_t, uint16_t, float>(       \
     const bool is_broadcast, const std::vector<int64_t> &in0_shape, const std::vector<int64_t> &in1_shape, \
-    const std::vector<int64_t> &out_shape, uint16_t *in0, uint16_t *in1, float *out, size_t device_id,  \
+    const std::vector<int64_t> &out_shape, uint16_t *in0, uint16_t *in1, float *out, size_t device_id,     \
     cudaStream_t cuda_stream);                                                                             \
-  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, int32_t, int32_t, float>(       \
+  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, int32_t, int32_t, float>(         \
     const bool is_broadcast, const std::vector<int64_t> &in0_shape, const std::vector<int64_t> &in1_shape, \
-    const std::vector<int64_t> &out_shape, int32_t *in0, int32_t *in1, float *out, size_t device_id,     \
+    const std::vector<int64_t> &out_shape, int32_t *in0, int32_t *in1, float *out, size_t device_id,       \
     cudaStream_t cuda_stream);                                                                             \
-  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, uint32_t, uint32_t, float>(    \
+  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, uint32_t, uint32_t, float>(       \
     const bool is_broadcast, const std::vector<int64_t> &in0_shape, const std::vector<int64_t> &in1_shape, \
-    const std::vector<int64_t> &out_shape, uint32_t *in0, uint32_t *in1, float *out, size_t device_id,  \
+    const std::vector<int64_t> &out_shape, uint32_t *in0, uint32_t *in1, float *out, size_t device_id,     \
     cudaStream_t cuda_stream);                                                                             \
-  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, int64_t, int64_t, float>(       \
+  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, int64_t, int64_t, float>(         \
     const bool is_broadcast, const std::vector<int64_t> &in0_shape, const std::vector<int64_t> &in1_shape, \
-    const std::vector<int64_t> &out_shape, int64_t *in0, int64_t *in1, float *out, size_t device_id,     \
+    const std::vector<int64_t> &out_shape, int64_t *in0, int64_t *in1, float *out, size_t device_id,       \
     cudaStream_t cuda_stream);                                                                             \
-  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, uint64_t, uint64_t, float>(    \
+  template CUDA_LIB_EXPORT cudaError_t BinaryOpWithBroadcastCudaFunc<op, uint64_t, uint64_t, float>(       \
     const bool is_broadcast, const std::vector<int64_t> &in0_shape, const std::vector<int64_t> &in1_shape, \
-    const std::vector<int64_t> &out_shape, uint64_t *in0, uint64_t *in1, float *out, size_t device_id,  \
+    const std::vector<int64_t> &out_shape, uint64_t *in0, uint64_t *in1, float *out, size_t device_id,     \
     cudaStream_t cuda_stream)
 
 #define REGISTER_BINARY_OP_CUDA_FUNC_FLOAT_TYPE(op)                                                        \
@@ -430,24 +430,143 @@ cudaError_t BinaryExtOpWithBroadcastCudaFunc(const bool is_broadcast, const std:
     const std::vector<int64_t> &out_shape, IN_TYPE *in0, IN_TYPE *in1, ALPHA_TYPE *alpha, IN_TYPE *out,             \
     size_t device_id, cudaStream_t cuda_stream);
 
-#define REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT(op)                       \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, bool, int64_t)     \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, uint8_t, int64_t)  \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, uint16_t, int64_t) \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, uint32_t, int64_t) \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, uint64_t, int64_t) \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, int8_t, int64_t)   \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, int16_t, int64_t)  \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, int32_t, int64_t)  \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, int64_t, int64_t)  \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, half, float)       \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, float, float)      \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, double, float) \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, half, int64_t)       \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, float, int64_t)      \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, double, int64_t) \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, Complex<float>, int64_t)       \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, Complex<double>, int64_t)      \
-  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, Complex<float>, float)       \
+#define REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_TEMPLATE(op, IN0_TYPE, IN1_TYPE, ALPHA_TYPE, OUT_TYPE)   \
+  template CUDA_LIB_EXPORT cudaError_t                                                                     \
+  BinaryExtOpWithBroadcastCudaFunc<op, IN0_TYPE, IN1_TYPE, ALPHA_TYPE, OUT_TYPE>(                          \
+    const bool is_broadcast, const std::vector<int64_t> &in0_shape, const std::vector<int64_t> &in1_shape, \
+    const std::vector<int64_t> &out_shape, IN0_TYPE *in0, IN1_TYPE *in1, ALPHA_TYPE *alpha, OUT_TYPE *out, \
+    size_t device_id, cudaStream_t cuda_stream);
+
+#define REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, A_TYPE, B_TYPE, ALPHA_TYPE, OUT_TYPE) \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_TEMPLATE(op, A_TYPE, B_TYPE, ALPHA_TYPE, OUT_TYPE)           \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_TEMPLATE(op, B_TYPE, A_TYPE, ALPHA_TYPE, OUT_TYPE)
+
+#define REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, A_TYPE, B_TYPE, OUT_TYPE) \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, A_TYPE, B_TYPE, float, OUT_TYPE)     \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, A_TYPE, B_TYPE, int64_t, OUT_TYPE)
+
+#define REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, A_TYPE, B_TYPE, OUT_TYPE) \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, A_TYPE, B_TYPE, int64_t, OUT_TYPE)
+
+#define REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT(op)                              \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, bool, int64_t)            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, uint8_t, int64_t)         \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, uint16_t, int64_t)        \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, uint32_t, int64_t)        \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, uint64_t, int64_t)        \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, int8_t, int64_t)          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, int16_t, int64_t)         \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, int32_t, int64_t)         \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, int64_t, int64_t)         \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, half, float)              \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, float, float)             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, double, float)            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, half, int64_t)            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, float, int64_t)           \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, double, int64_t)          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, Complex<float>, int64_t)  \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, Complex<double>, int64_t) \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, Complex<float>, float)    \
   REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_TEMPLATE(op, Complex<double>, float)
+
+// Mix dtype instantiations for AddExt (and other Ext ops if needed).
+#define REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX(op)                                                               \
+  /* -------------------- MIX dtype (aligned with CPU AddExt, excluding bfloat16) -------------------- */           \
+  /* float promotions */                                                                                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, float, float)                               \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, double, double)                             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, float, double, double)                            \
+  /* float + int/uint */                                                                                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, int8_t, half)                               \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, uint8_t, half)                              \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, uint16_t, half)                             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, uint32_t, half)                             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, uint64_t, half)                             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, int16_t, half)                              \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, int32_t, half)                              \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, int64_t, half)                              \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, float, int8_t, float)                             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, float, uint8_t, float)                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, float, uint16_t, float)                           \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, float, uint32_t, float)                           \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, float, uint64_t, float)                           \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, float, int16_t, float)                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, float, int32_t, float)                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, float, int64_t, float)                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, double, int8_t, double)                           \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, double, uint8_t, double)                          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, double, uint16_t, double)                         \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, double, uint32_t, double)                         \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, double, uint64_t, double)                         \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, double, int16_t, double)                          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, double, int32_t, double)                          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, double, int64_t, double)                          \
+  /* bool mixing */                                                                                                 \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, bool, half, half)                                 \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, bool, float, float)                               \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, bool, double, double)                             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, bool, Complex<float>, Complex<float>)             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, bool, Complex<double>, Complex<double>)           \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, bool, int8_t, int8_t)                                 \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, bool, uint8_t, uint8_t)                               \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, bool, int16_t, int16_t)                               \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, bool, int32_t, int32_t)                               \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, bool, int64_t, int64_t)                               \
+  /* integral-only promotions (alpha=int64 only) */                                                                 \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, int16_t, int32_t, int32_t)                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, int16_t, int64_t, int64_t)                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, int16_t, int8_t, int16_t)                             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, int16_t, uint8_t, int16_t)                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, int32_t, int64_t, int64_t)                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, int32_t, int8_t, int32_t)                             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, int32_t, uint8_t, int32_t)                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, int64_t, int8_t, int64_t)                             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, int64_t, uint8_t, int64_t)                            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_I64(op, int8_t, uint8_t, int16_t)                             \
+  /* complex promotions */                                                                                          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<float>, double, Complex<double>)          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<float>, float, Complex<float>)            \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<float>, half, Complex<float>)             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<float>, int8_t, Complex<float>)           \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<float>, uint8_t, Complex<float>)          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<float>, int16_t, Complex<float>)          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<float>, int32_t, Complex<float>)          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<float>, int64_t, Complex<float>)          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<double>, double, Complex<double>)         \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<double>, Complex<float>, Complex<double>) \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<double>, float, Complex<double>)          \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<double>, half, Complex<double>)           \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<double>, int8_t, Complex<double>)         \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<double>, uint8_t, Complex<double>)        \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<double>, int16_t, Complex<double>)        \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<double>, int32_t, Complex<double>)        \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<double>, int64_t, Complex<double>)        \
+  /* -------------------- Scalar tensor (0-d Tensor) keep-out -------------------- */                               \
+  /* Floating keep */                                                                                               \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, float, half)                                \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, double, half)                               \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, float, double, float)                             \
+  /* Complex keep */                                                                                                \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<float>, double, Complex<float>)           \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, Complex<float>, Complex<double>, Complex<float>)  \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, float, Complex<double>, Complex<float>)           \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_ALPHA_F32_I64(op, half, Complex<double>, Complex<float>)            \
+  /* Integral keep-out (alpha=int64 only): output keeps the tensor dtype in scalar-tensor(0-d) scenarios. */        \
+  /* Only keep-out combos whose output dtype differs from the integral-only promotions above are listed here, */    \
+  /* to avoid duplicate explicit instantiation errors. */                                                           \
+  /* out=int8 */                                                                                                    \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, int8_t, uint8_t, int64_t, int8_t)                      \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, int8_t, int16_t, int64_t, int8_t)                      \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, int8_t, int32_t, int64_t, int8_t)                      \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, int8_t, int64_t, int64_t, int8_t)                      \
+  /* out=int16 (skip out=int16 with int8/uint8: already covered by promotions) */                                   \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, int16_t, int32_t, int64_t, int16_t)                    \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, int16_t, int64_t, int64_t, int16_t)                    \
+  /* out=int32 (skip out=int32 with int8/int16/uint8: already covered by promotions) */                             \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, int32_t, int64_t, int64_t, int32_t)                    \
+  /* out=uint8 */                                                                                                   \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, uint8_t, int8_t, int64_t, uint8_t)                     \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, uint8_t, int16_t, int64_t, uint8_t)                    \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, uint8_t, int32_t, int64_t, uint8_t)                    \
+  REGISTER_BINARY_OP_CUDA_FUNC_TYPE_EXT_MIX_SYM_TEMPLATE(op, uint8_t, int64_t, int64_t, uint8_t)
 #endif

@@ -57,7 +57,7 @@ from mindspore.ops.auto_generate import abs
 # 4 __abs__
 
 # 5 add
-from mindspore.ops.auto_generate import add_ext, add
+from mindspore.ops.auto_generate import add_ext, add, add_scalar
 
 # 6 all
 from mindspore.ops.auto_generate import all
@@ -481,11 +481,29 @@ def tensor_add_ext(input, other, *, alpha=1):
     return add_ext(input, other, alpha=alpha)
 
 
+def tensor_add_scalar_tensor(input, other, *, alpha=1):
+    _other = other * alpha
+    if _other.dtype != other.dtype:
+        _other = _other.astype(other.dtype, copy=False)
+    return add_scalar(_other, input)
+
+
 def deprecated_tensor_add(input, other):
+    """Deprecated Tensor add implementation (compatibility path).
+
+    This function keeps legacy behavior for `Tensor.__add__` / `Tensor.add` dispatch in some paths.
+    Prefer using the generated/overload routes (`add_ext`, `add_scalar`, `add_scalar_tensor`) where applicable.
+    """
     if isinstance(other, COOTensor):
         return other + input
     if isinstance(other, (tuple, list)):
         other = sequence_to_tensor(other, F.dtype(input))
+        return add_ext(input, other)
+    if isinstance(input, Tensor) and isinstance(other, (int, float, bool)):
+        return add_scalar(input, other)
+    if isinstance(input, Tensor) and isinstance(other, Tensor):
+        return add_ext(input, other)
+
     return add(input, other)
 
 

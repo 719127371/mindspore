@@ -3,10 +3,19 @@ add:
     py_method: tensor_add_ext
     kwonlyargs: alpha
     Ascend: pyboost
-    CPU: py_method
-    GPU: py_method
+    CPU: pyboost
+    GPU: pyboost
     disable_scalar_tensor: other
     interface: tensor, function
+
+  - op_yaml: add_scalar_tensor_op.yaml
+    py_method: tensor_add_scalar_tensor
+    kwonlyargs: alpha
+    Ascend: pyboost
+    CPU: pyboost
+    GPU: pyboost
+    disable_scalar_tensor: input
+    interface: function
 
   - op_yaml: add_ext_op.yaml
     py_method: tensor_add_ext

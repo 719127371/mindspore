@@ -249,6 +249,7 @@ ops_group_cases_registry_level0 = {
         op_db_group_cases_register(test_binary_ops, test_binary_ops.test_binary_op_reference_forward_kbk),
         op_db_group_cases_register(test_binary_ops, test_binary_ops.test_binary_op_reference_backward_kbk),
         op_db_group_cases_register(test_binary_ops, test_binary_ops.test_binary_op_type_promotion),
+        op_db_group_cases_register(test_binary_ops, test_binary_ops.test_binary_op_promotetype),
     ],
     'unary_op': [
         op_db_group_cases_register(test_unary_ops, test_unary_ops.test_unary_op_reference_forward),

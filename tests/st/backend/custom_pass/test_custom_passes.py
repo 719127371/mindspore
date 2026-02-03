@@ -472,7 +472,7 @@ def test_add_neg_fusion_registration(build_plugin):
 
     # Test registration for CPU device
     success = ms.graph.register_custom_pass("AddNegFusionPass", build_plugin, "cpu")
-    assert success, f"AddNegFusionPass registration failed for CPU"
+    assert success, "AddNegFusionPass registration failed for CPU"
     logger.info("[OK] AddNegFusionPass registration successful for CPU")
 
 
@@ -503,7 +503,7 @@ def test_add_neg_fusion_functionality(build_plugin, graphs_dir_fixture):
             # Neg operation: -x2
             neg_x2 = self.neg(x2)
             # Add operation: x1 + (-x2) = x1 - x2
-            output = x1 + neg_x2
+            output = ms.ops.add(x1, neg_x2)
             return output
 
     # Setup MindSpore context for CPU

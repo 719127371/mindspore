@@ -36,6 +36,12 @@ KernelModPtr KernelModCache::GetKernelMod(const std::string &key) {
 
 std::string KernelModCache::GetKernelModKey(const std::string &op_name, const std::string &device_name,
                                             const std::vector<KernelTensor *> &inputs) {
+  return GetKernelModKey(op_name, device_name, inputs, {});
+}
+
+std::string KernelModCache::GetKernelModKey(const std::string &op_name, const std::string &device_name,
+                                            const std::vector<KernelTensor *> &inputs,
+                                            const std::vector<KernelTensor *> &outputs) {
   std::string key = op_name;
   key += "_";
   key += device_name;
@@ -43,17 +49,33 @@ std::string KernelModCache::GetKernelModKey(const std::string &op_name, const st
     key += "_";
     key += std::to_string(input->dtype_id());
   }
+  key += "_out";
+  for (const auto &output : outputs) {
+    key += "_";
+    key += std::to_string(output->dtype_id());
+  }
   return key;
 }
 
 std::string KernelModCache::GetPrimAttrKernelModKey(const PrimitivePtr &prim, const std::string &device_name,
                                                     const std::vector<KernelTensor *> &inputs) {
+  return GetPrimAttrKernelModKey(prim, device_name, inputs, {});
+}
+
+std::string KernelModCache::GetPrimAttrKernelModKey(const PrimitivePtr &prim, const std::string &device_name,
+                                                    const std::vector<KernelTensor *> &inputs,
+                                                    const std::vector<KernelTensor *> &outputs) {
   std::string key = prim->name();
   key += "_";
   key += device_name;
   for (const auto &input : inputs) {
     key += "_";
     key += std::to_string(input->dtype_id());
+  }
+  key += "_out";
+  for (const auto &output : outputs) {
+    key += "_";
+    key += std::to_string(output->dtype_id());
   }
 
   key += prim->GetAttrsText();

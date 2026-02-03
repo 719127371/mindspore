@@ -23,7 +23,7 @@ from mindspore.ops import operations as P
 from mindspore.ops.auto_generate.gen_ops_prim import SubExt
 from mindspore.ops.vm_impl_registry import vm_impl_registry as vm_impl_getters
 from .vm_interface import vm
-from mindspore.ops.auto_generate.gen_ops_prim import AddExt, SubScalar, Muls
+from mindspore.ops.auto_generate.gen_ops_prim import AddExt, SubScalar, Muls, AddScalar
 
 
 # pylint: disable=unused-argument
@@ -101,10 +101,114 @@ def vm_impl_tensor_addext(self):
     """Generate vm_impl function for TensorAddExt."""
 
     def vm_impl(x, y, alpha=1):
-        x = x.asnumpy()
-        y = y.asnumpy()
-        alpha = np.array(alpha, dtype=x.dtype)
-        return Tensor(np.array(x + alpha * y, dtype=x.dtype))
+        # NOTE:
+        # - Only simulate **tensor + tensor** for AddExt here (no 0-D scalar tensor special cases).
+        # It simulates: out = cast(x, promote_dtype) + cast(other, promote_dtype) * cast(alpha, promote_dtype)
+        _f32 = mstype.float32
+        _f16 = mstype.float16
+        _f64 = mstype.float64
+        bf16 = mstype.bfloat16
+        __s8 = mstype.int8
+        __u8 = mstype.uint8
+        _s16 = mstype.int16
+        _u16 = mstype.uint16
+        _s32 = mstype.int32
+        _u32 = mstype.uint32
+        _s64 = mstype.int64
+        _u64 = mstype.uint64
+        __b1 = mstype.bool_
+        _c64 = mstype.complex64
+        c128 = mstype.complex128
+
+        order = [_f32, _f16, _f64, bf16, __s8, __u8, _s16, _u16, _s32, _u32, _s64, _u64, __b1, _c64, c128]
+        type2idx = {t: i for i, t in enumerate(order)}
+        udef = None
+        promote_types_lookup = [
+            # _f32  _f16  _f64  bf16  __s8  __u8  _s16  _u16  _s32  _u32  _s64  _u64  __b1  _c64  c128
+            [_f32, _f32, _f64, _f32, _f32, _f32, _f32, _f32, _f32, _f32, _f32, _f32, _f32, _c64, c128],  # _f32
+            [_f32, _f16, _f64, _f32, _f16, _f16, _f16, _f16, _f16, _f16, _f16, _f16, _f16, _c64, c128],  # _f16
+            [_f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, _f64, c128, c128],  # _f64
+            [_f32, _f32, _f64, bf16, bf16, bf16, bf16, bf16, bf16, bf16, bf16, bf16, bf16, _c64, c128],  # bf16
+            [_f32, _f16, _f64, bf16, __s8, _s16, _s16, udef, _s32, udef, _s64, udef, __s8, _c64, c128],  # __s8
+            [_f32, _f16, _f64, bf16, _s16, __u8, _s16, udef, _s32, udef, _s64, udef, __u8, _c64, c128],  # __u8
+            [_f32, _f16, _f64, bf16, _s16, _s16, _s16, udef, _s32, udef, _s64, udef, _s16, _c64, c128],  # _s16
+            [_f32, _f16, _f64, bf16, udef, udef, udef, _u16, udef, udef, udef, udef, udef, udef, udef],  # _u16
+            [_f32, _f16, _f64, bf16, _s32, _s32, _s32, udef, _s32, udef, _s64, udef, _s32, _c64, c128],  # _s32
+            [_f32, _f16, _f64, bf16, udef, udef, udef, udef, udef, _u32, udef, udef, udef, udef, udef],  # _u32
+            [_f32, _f16, _f64, bf16, _s64, _s64, _s64, udef, _s64, udef, _s64, udef, _s64, _c64, c128],  # _s64
+            [_f32, _f16, _f64, bf16, udef, udef, udef, udef, udef, udef, udef, _u64, udef, udef, udef],  # _u64
+            [_f32, _f16, _f64, bf16, __s8, __u8, _s16, udef, _s32, udef, _s64, udef, __b1, _c64, c128],  # __b1
+            [_c64, _c64, c128, _c64, _c64, _c64, _c64, udef, _c64, udef, _c64, udef, _c64, _c64, c128],  # _c64
+            [c128, c128, c128, c128, c128, c128, c128, udef, c128, udef, c128, udef, c128, c128, c128],  # c128
+        ]
+
+        x_t = x.dtype
+        y_t = y.dtype
+        if x_t not in type2idx or y_t not in type2idx:
+            raise TypeError(f"Unsupported dtype in vm_impl AddExt: x={x_t}, y={y_t}")
+        out_t = promote_types_lookup[type2idx[x_t]][type2idx[y_t]]
+        if out_t is None:
+            raise TypeError(f"Type implicit conversion between Tensor[{x_t}] and Tensor[{y_t}] is not supported.")
+
+        out_np_dtype = mstype._dtype_to_nptype(out_t)  # pylint:disable=protected-access
+        x_np = x.asnumpy().astype(out_np_dtype, copy=False)
+        y_np = y.asnumpy().astype(out_np_dtype, copy=False)
+        alpha_np = np.array(alpha, dtype=out_np_dtype)
+        return Tensor(np.array(x_np + y_np * alpha_np, dtype=out_np_dtype))
+
+    return vm_impl
+
+
+@vm_impl_getters.register(AddScalar)
+def vm_impl_tensor_addscalar(self):
+    """Generate vm_impl function for AddScalar (Tensor + Scalar other + Scalar alpha)."""
+
+    def vm_impl(x, other, alpha=1):
+        # This vm_impl focuses on correctness of value and dtype behavior for common cases.
+        # It simulates: out = cast(x, promote_dtype) + cast(other, promote_dtype) * cast(alpha, promote_dtype)
+
+        def _scalar_dtype(v):
+            # Map python/numpy scalar to a MindSpore dtype category (close to frontend scalar typing).
+            if isinstance(v, bool):
+                return mstype.bool_
+            if isinstance(v, int):
+                return mstype.int64
+            if isinstance(v, float):
+                return mstype.float32
+            if isinstance(v, complex):
+                return mstype.complex128
+            if isinstance(v, np.generic):
+                return mstype.pytype_to_dtype(v.dtype.type)
+            # Fallback: treat as float32 (best effort).
+            return mstype.float32
+
+        x_t = x.dtype
+        other_t = _scalar_dtype(other)
+
+        # Minimal promote logic aligned with AddSubScalarPromoteType intent:
+        # - limited uint tensor + float scalar -> float32
+        # - complex scalar promotes to complex (with special complex64/128 rules)
+        if other_t == mstype.complex64:
+            if x_t in (mstype.complex128, mstype.float64):
+                promote_t = mstype.complex128
+            else:
+                promote_t = mstype.complex64
+        elif other_t == mstype.complex128:
+            if x_t in (mstype.float16, mstype.float32, mstype.bfloat16, mstype.complex64):
+                promote_t = mstype.complex64
+            else:
+                promote_t = mstype.complex128
+        elif other_t == mstype.float32 and x_t in (mstype.uint16, mstype.uint32, mstype.uint64):
+            promote_t = mstype.float32
+        else:
+            # Default: keep tensor dtype (AddScalar primarily follows tensor dtype unless special promote happens).
+            promote_t = x_t
+
+        out_np_dtype = mstype._dtype_to_nptype(promote_t)  # pylint:disable=protected-access
+        x_np = x.asnumpy().astype(out_np_dtype, copy=False)
+        other_np = np.array(other, dtype=out_np_dtype)
+        alpha_np = np.array(alpha, dtype=out_np_dtype)
+        return Tensor(np.array(x_np + other_np * alpha_np, dtype=out_np_dtype))
 
     return vm_impl
 

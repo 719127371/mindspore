@@ -18,16 +18,12 @@
 #define MINDSPORE_CORE_OPS_OPS_FUNC_IMPL_ADD_SCALAR_H_
 
 #include <vector>
-#include "ops/ops_func_impl/op_func_impl.h"
+#include "mindapi/base/macros.h"
+#include "infer/ops_func_impl/add_sub_scalar.h"
 
 namespace mindspore {
 namespace ops {
-class OPS_API AddScalarFuncImpl : public OpFuncImpl {
- public:
-  ShapeArray InferShape(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const override;
-  std::vector<TypeId> InferType(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const override;
-  bool GeneralInferRegistered() const override { return true; }
-};
+class OPS_API AddScalarFuncImpl : public AddSubScalarFuncImpl {};
 }  // namespace ops
 }  // namespace mindspore
 

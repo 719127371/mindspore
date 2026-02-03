@@ -139,38 +139,40 @@ ValuePtr MulInferValue(const PrimitivePtr &primitive, const std::vector<Abstract
   auto out_type_id = PromoteType(type_id1, type_id2, primitive->name());
 
   auto out_shape = x1_shape.size() > x2_shape.size() ? x1_shape : x2_shape;
-  auto result_tensor = std::make_shared<tensor::Tensor>(out_type_id, out_shape);
+  auto result_tensor = tensor::from_spec(out_type_id, out_shape, device::DeviceType::kCPU);
+  auto x1_tensor_cpu = x1_tensor->cpu();
+  auto x2_tensor_cpu = x2_tensor->cpu();
 
   switch (type_id1) {
     case kNumberTypeFloat16:
-      MulDispatchByOutType<float16>(out_type_id, x1_tensor, x2_tensor, result_tensor);
+      MulDispatchByOutType<float16>(out_type_id, x1_tensor_cpu, x2_tensor_cpu, result_tensor);
       break;
     case kNumberTypeFloat32:
-      MulDispatchByOutType<float>(out_type_id, x1_tensor, x2_tensor, result_tensor);
+      MulDispatchByOutType<float>(out_type_id, x1_tensor_cpu, x2_tensor_cpu, result_tensor);
       break;
     case kNumberTypeFloat64:
-      MulDispatchByOutType<double>(out_type_id, x1_tensor, x2_tensor, result_tensor);
+      MulDispatchByOutType<double>(out_type_id, x1_tensor_cpu, x2_tensor_cpu, result_tensor);
       break;
     case kNumberTypeInt8:
-      MulDispatchByOutType<int8_t>(out_type_id, x1_tensor, x2_tensor, result_tensor);
+      MulDispatchByOutType<int8_t>(out_type_id, x1_tensor_cpu, x2_tensor_cpu, result_tensor);
       break;
     case kNumberTypeInt16:
-      MulDispatchByOutType<int16_t>(out_type_id, x1_tensor, x2_tensor, result_tensor);
+      MulDispatchByOutType<int16_t>(out_type_id, x1_tensor_cpu, x2_tensor_cpu, result_tensor);
       break;
     case kNumberTypeInt32:
-      MulDispatchByOutType<int32_t>(out_type_id, x1_tensor, x2_tensor, result_tensor);
+      MulDispatchByOutType<int32_t>(out_type_id, x1_tensor_cpu, x2_tensor_cpu, result_tensor);
       break;
     case kNumberTypeInt64:
-      MulDispatchByOutType<int64_t>(out_type_id, x1_tensor, x2_tensor, result_tensor);
+      MulDispatchByOutType<int64_t>(out_type_id, x1_tensor_cpu, x2_tensor_cpu, result_tensor);
       break;
     case kNumberTypeUInt8:
-      MulDispatchByOutType<uint8_t>(out_type_id, x1_tensor, x2_tensor, result_tensor);
+      MulDispatchByOutType<uint8_t>(out_type_id, x1_tensor_cpu, x2_tensor_cpu, result_tensor);
       break;
     case kNumberTypeBFloat16:
-      MulDispatchByOutType<bfloat16>(out_type_id, x1_tensor, x2_tensor, result_tensor);
+      MulDispatchByOutType<bfloat16>(out_type_id, x1_tensor_cpu, x2_tensor_cpu, result_tensor);
       break;
     case kNumberTypeBool:
-      MulDispatchByOutType<bool>(out_type_id, x1_tensor, x2_tensor, result_tensor);
+      MulDispatchByOutType<bool>(out_type_id, x1_tensor_cpu, x2_tensor_cpu, result_tensor);
       break;
     default:
       MS_LOG(DEBUG) << "For '" << primitive->name()

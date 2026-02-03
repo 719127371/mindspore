@@ -23,6 +23,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
 #include "utils/anf_utils.h"
 #include "utils/check_convert_utils.h"
 #include "utils/ms_context.h"
@@ -744,10 +745,10 @@ NodePtr LGamma(BpropBuilder *ib, const NodePtr &x) {
     auto z_dtype = ib->GetDtype(z);
     NodePtr reflex_x = ib->ValueByType(k_base_lanczos_coeff, z_dtype);
     for (int i = 0; i < 8; ++i) {
-      auto btmp = ib->AddScalar(z, ib->ValueByType(i, z_dtype), ib->Value(1));
-      btmp = ib->AddScalar(btmp, (ib->ValueByType(1, z_dtype)), ib->Value(1));
+      auto btmp = ib->AddScalar(z, ib->ValueByType(i, z_dtype), ib->Value<int64_t>(1));
+      btmp = ib->AddScalar(btmp, ib->ValueByType(1, z_dtype), ib->Value<int64_t>(1));
       auto product = ib->RealDiv((ib->Tensor(k_lanczos_coefficients[i], z_dtype)), btmp);
-      reflex_x = ib->AddScalar(product, reflex_x, ib->Value(1));
+      reflex_x = ib->AddScalar(product, reflex_x, ib->Value<int64_t>(1));
     }
     return reflex_x;
   };
@@ -755,10 +756,10 @@ NodePtr LGamma(BpropBuilder *ib, const NodePtr &x) {
   auto lanczos_tensor = ib->Tensor(lanczos_gamma_plus_one_half, input_dtype);
   auto log_lanczos_tensor = ib->ValueByType(log_lanczos_gamma_plus_one_half, input_dtype);
   auto t = ib->Add(z, lanczos_tensor);
-  auto log_t = ib->AddScalar((ib->Log1p(ib->RealDiv(z, lanczos_tensor))), log_lanczos_tensor, ib->Value(1));
+  auto log_t = ib->AddScalar((ib->Log1p(ib->RealDiv(z, lanczos_tensor))), log_lanczos_tensor, ib->Value<int64_t>(1));
   auto log_y = ib->AddScalar(
     (ib->Add((ib->Log(reflex_x)), (ib->Mul((ib->Sub((ib->Add(z, one_half)), (ib->RealDiv(t, log_t)))), log_t)))),
-    log_sqrt_two_pi, ib->Value(1));
+    log_sqrt_two_pi, ib->Value<int64_t>(1));
   auto abs_input = ib->Abs(x);
   auto abs_frac_input = ib->Sub(abs_input, (ib->Floor(abs_input)));
   auto new_x = ib->Select(ib->LessEqual(x, zero), ib->Select(ib->Equal(abs_frac_input, zero), infinity, x), x);
@@ -768,7 +769,7 @@ NodePtr LGamma(BpropBuilder *ib, const NodePtr &x) {
     ib->Log(ib->Sin(ib->Muls(reduced_frac_input, ib->ValueByType(pi, ib->GetDtype(reduced_frac_input)))));
   auto reflection = ib->Select(ib->IsFinite(reflection_denom),
                                ib->AddScalar((ib->Sub((ib->Neg(reflection_denom)), log_y)),
-                                             ib->ValueByType(log_pi, ib->GetDtype(log_y)), ib->Value(1)),
+                                             ib->ValueByType(log_pi, ib->GetDtype(log_y)), ib->Value<int64_t>(1)),
                                ib->Neg(reflection_denom));
   auto result = ib->Select(need_to_reflect, reflection, log_y);
   return ib->Select(ib->IsFinite(new_x), result, infinity);

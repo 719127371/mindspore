@@ -1121,6 +1121,9 @@ def tensor_masked_scatter__torch(op_input, mask, source):
     result = cloned_input.masked_scatter_(mask, source)
     return result
 
+def _symbol_add(op_input, other):
+    return op_input + other
+
 def basic_sample_inputs_mint_conv3d(op_info: OpInfo, dtype=None, device=None, **kwargs):
     '''
     Generate basic sample inputs for mint.nn.functional.conv3d.
@@ -4443,11 +4446,12 @@ op_db: Dict[str, OpInfo] = {
         ref=torch.add,
         dtypes_ascend=tuple(d for d in dtypes_as_torch if d != ms.bfloat16),
         dtypes_ascend910b=dtypes_as_torch,
-        dtypes_cpu=tuple([d for d in dtypes_as_torch if d != ms.bfloat16 and d != ms.bool_] + list(dtypes_extra_uint)),
-        dtypes_gpu=tuple([d for d in dtypes_as_torch if d != ms.bfloat16 and d != ms.bool_] + list(dtypes_extra_uint)),
+        dtypes_cpu=tuple(d for d in dtypes_as_torch if d != ms.bfloat16) + dtypes_extra_uint,
+        dtypes_gpu=tuple(d for d in dtypes_as_torch if d != ms.bfloat16) + dtypes_extra_uint,
         op_basic_reference_inputs_func=basic_sample_inputs_add_sub_ext,
         op_dynamic_inputs_func=dynamic_sample_inputs_add_sub_ext,
         op_error_inputs_func=error_inputs_add_sub_ext_func,
+        convert_half_to_float=False,
     ),
     'mint.all':ReductionOpInfo(
         name='mint.all',
@@ -6506,6 +6510,16 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
     ),
+    '+': BinaryOpInfo(
+        name='+',
+        op=_symbol_add,
+        ref=_symbol_add,
+        dtypes_ascend=tuple(d for d in dtypes_as_torch if d != ms.bfloat16),
+        dtypes_ascend910b=dtypes_as_torch,
+        dtypes_cpu=tuple(d for d in dtypes_as_torch if d != ms.bfloat16) + dtypes_extra_uint,
+        dtypes_gpu=tuple(d for d in dtypes_as_torch if d != ms.bfloat16) + dtypes_extra_uint,
+        convert_half_to_float=False,
+    ),
     'mint.ones_like': UnaryOpInfo(
         name='mint.ones_like',
         op=mint.ones_like,
@@ -7259,6 +7273,7 @@ binary_op_db = [
     'mint.atan2',
     'mint.xlogy',
     'Tensor.atan2',
+    '+',
 ]
 
 unary_op_db = [
@@ -7456,12 +7471,16 @@ binary_op_kbk_db = [
     'mint.ne',
     'mint.mul',
     'mint.maximum',
+    'Tensor.add',
+    '+',
 ]
 
 binary_op_error_db = [
     'mint.add',
     'mint.sub',
     'mint.equal',
+    'Tensor.add',
+    '+',
 ]
 
 unary_op_kbk_db = [

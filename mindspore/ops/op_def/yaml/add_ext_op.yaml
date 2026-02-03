@@ -10,8 +10,6 @@ add_ext:
     alpha:
       dtype: number
       default: 1
-  args_signature:
-    dtype_group: (input, other),(alpha)
   returns:
     output:
       dtype: tensor
