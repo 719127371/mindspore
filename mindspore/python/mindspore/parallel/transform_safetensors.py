@@ -677,7 +677,7 @@ def _transform_safetensors_single(needed_rank_list_map, all_safetensor_files_map
                                 if not isinstance(choice_out, (bool, str)):
                                     raise ValueError("For 'unified_safetensors', the return value type of the function "
                                                     f"'choice_func' must be bool or str, but got {type(choice_out)}.")
-                                safetensor_dict[param_name] = output
+                            safetensor_dict[param_name] = output
                     else:
                         with _fast_safe_open(all_safetensor_files_map.get(int(needed_rank)), framework="np") as f:
                             if not unified_flag:
@@ -1489,7 +1489,8 @@ def _get_param_name_map_by_file(file_name, file_list, name_map):
 def _cal_param_name_map_and_param_list(file_list, total_safetensors_dir, json_files,
                                        dst_strategy_file, rank_id, name_map=None):
     """calculate param_name_map and param_list"""
-    if len(file_list) == 1:
+    from mindspore.common.memory_snapshot import PerceptionManager #pylint:disable=C0415
+    if len(file_list) == 1 and PerceptionManager.has_instance() is None:
         logger.info("There is only one weight file in the directory, which will be automatically mapped.")
         file_name = os.path.join(total_safetensors_dir, file_list[0])
         is_file = os.path.isfile(file_name)
