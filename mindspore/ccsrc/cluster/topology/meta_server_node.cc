@@ -382,15 +382,15 @@ MessageBase *const MetaServerNode::ProcessReadMetadata(MessageBase *const messag
   std::unique_ptr<MessageBase> response;
 
   if (meta_msg.name() == "get_node_info") {
-      std::string all_host_ips;
-      for (const auto &pair : nodes_) {
-          const std::shared_ptr<NodeInfo> &node_info = pair.second;
-          if (node_info) {
-              all_host_ips += "Host IP: " + node_info->host_ip + ", Rank ID: " + std::to_string(node_info->rank_id) + "; ";
-          }
+    std::string all_host_ips;
+    for (const auto &pair : nodes_) {
+      const std::shared_ptr<NodeInfo> &node_info = pair.second;
+      if (node_info) {
+        all_host_ips += "Host IP: " + node_info->host_ip + ", Rank ID: " + std::to_string(node_info->rank_id) + "; ";
       }
-      meta_msg.set_value(all_host_ips);
-      result = MessageName::kValidMetadata;
+    }
+    meta_msg.set_value(all_host_ips);
+    result = MessageName::kValidMetadata;
   } else if (metadata_.find(meta_msg.name()) == metadata_.end()) {
     result = MessageName::kInvalidMetadata;
   } else {
