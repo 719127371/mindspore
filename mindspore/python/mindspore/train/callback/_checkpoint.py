@@ -12,13 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+# pylint:disable=redefined-builtin,W1309,C0209,R1725,R0402,C0415,consider-using-with,C0103
 """Checkpoint related classes and functions."""
 from __future__ import absolute_import
 
+import json
 import os
 import stat
 import time
+import threading
+import subprocess
 
+import mindspore
 import mindspore.context as context
 from mindspore import log as logger
 from mindspore import nn
@@ -33,11 +38,26 @@ from mindspore.train.callback._callback import Callback
 from mindspore.common.tensor import Tensor
 from mindspore.common.parameter import Parameter
 from mindspore.common.generator import Generator
+from mindspore.common.memory_snapshot import close_tcp_server, ColdHotExpertManager, PerceptionManager, connect_socket_server, \
+    connect_socket_server_without_recv, connect_tcp_server, update_perception_manager_between_process
 from mindspore._c_expression import collect_host_info, get_clock_syscnt
 
 _cur_dir = os.getcwd()
 SAVE_DIR = _cur_dir
 _info_list = ["epoch_num", "step_num"]
+
+
+def _wait_memory_snapshot_save(memory_snapshot=False):
+    """Waiting for saving of memory snapshot to complete."""
+    if memory_snapshot:
+        connect_socket_server("wait_save")
+
+
+def _close_memory_snapshot_server(memory_snapshot=False):
+    """Close memory snapshot tcp server."""
+    if memory_snapshot:
+        connect_socket_server_without_recv("train_end")
+        close_tcp_server()
 
 
 def _get_dp_tp_from_redundancy(redundancy_tuple):
@@ -151,6 +171,7 @@ class CheckpointConfig:
         exception_save (bool): Whether to save the current checkpoint when an exception occurs. Default: ``False`` .
         crc_check (bool): Whether to perform crc32 calculation when saving checkpoint and save the calculation
                           result to the end of ckpt. Default: ``False`` .
+        memory_snapshot (bool): Whether to save checkpoint in shared memory cache. Default: ``False`` .
         remove_redundancy (bool): Whether to enable saving the checkpoint with redundancy removal.
             Redundancy removal refers to eliminating redundant data in data parallelism mode. Default: ``False`` , means
             redundant-free saving is not enabled.
@@ -207,6 +228,7 @@ class CheckpointConfig:
                  enc_mode='AES-GCM',
                  exception_save=False,
                  crc_check=False,
+                 memory_snapshot=False,
                  remove_redundancy=False,
                  format="ckpt",
                  **kwargs):
@@ -254,6 +276,7 @@ class CheckpointConfig:
         self._crc_check = Validator.check_isinstance('crc_check', crc_check, bool)
         self._format = Validator.check_isinstance('format', format, str)
         self._map_param_inc = kwargs.get('incremental', False)
+        self.memory_snapshot = Validator.check_isinstance('memory_snapshot', memory_snapshot, bool)
         self.enable_redundance = kwargs.get('enable_redundance', False)
         self.remove_redundancy = Validator.check_isinstance('remove_redundancy', remove_redundancy, bool)
 
@@ -534,6 +557,25 @@ class ModelCheckpoint(Callback):
         self._map_param_inc = self._config.map_param_inc
         self._d2h_async = os.environ.get("MS_ENABLE_CKPT_D2H_ASYNC") == "1"
         self._run_mode = context.get_context("mode")
+        if self._config.memory_snapshot:
+            perception = PerceptionManager()
+            if perception.auto_trans_ckpt:
+                update_perception_manager_between_process()
+                recv = connect_tcp_server("pre_shm", specified_rank_id=get_rank())
+                logger.warning(recv)
+            else:
+                def start_memory_snapshot_server():
+                    manager = ColdHotExpertManager()
+                    s = time.time()
+                    while time.time() - s < 0.2:
+                        if manager.enabled:
+                            break
+                        time.sleep(0.05)
+                    generator_path = f"{mindspore.__file__.rsplit('/', 1)[0]}/common/checkpoint_util.py"
+                    perception_str = json.dumps(perception.to_dict())
+                    subprocess.Popen(['python', generator_path, str(int(self._config.memory_snapshot)),
+                                      str(manager.stride), perception_str, str(int(self._config.remove_redundancy))])
+                threading.Thread(target=start_memory_snapshot_server, daemon=True).start()
 
     def step_end(self, run_context):
         """
@@ -596,6 +638,10 @@ class ModelCheckpoint(Callback):
 
         _wait_async_save_ckpt(self._config.async_save)
 
+        _wait_memory_snapshot_save(self._config.memory_snapshot)
+
+        _close_memory_snapshot_server(self._config.memory_snapshot)
+
         destroy_allgather_cell()
 
     def _check_save_ckpt(self, cb_params, force_to_save):
@@ -634,6 +680,8 @@ class ModelCheckpoint(Callback):
         if save_ckpt:
 
             _wait_async_save_ckpt(self._config.async_save)
+            if self._config.memory_snapshot:
+                _wait_memory_snapshot_save(self._config.memory_snapshot)
 
             if self._prefix_func:
                 cur_ckpoint_file = self._prefix + f".{self._config.format}"
