@@ -110,6 +110,15 @@ if(GPU_BACKEND_CUDA)
         message(FATAL_ERROR "The minimum CUDA version ${MS_REQUIRE_CUDA_VERSION} is required, \
               but only CUDA ${CUDA_VERSION} found.")
     endif()
+
+    # CUDA Toolkit (CUDA >= 11) bundles CUB headers. We rely on the Toolkit-provided CUB and
+    # intentionally do not download/build any third-party CUB package.
+    find_path(MS_CUB_INCLUDE_DIR cub/cub.cuh HINTS "${CUDA_INCLUDE_DIRS}" DOC "CUB header directory in CUDA Toolkit")
+    if(MS_CUB_INCLUDE_DIR STREQUAL MS_CUB_INCLUDE_DIR-NOTFOUND)
+        message(FATAL_ERROR "Failed to find CUB header file 'cub/cub.cuh' in CUDA include path. "
+                "Please make sure you are using a complete CUDA Toolkit installation (CUDA >= 11) "
+                "and that CUDA include directories are correctly set.")
+    endif()
     enable_language(CUDA)
     if(NOT CUDA_PATH OR CUDA_PATH STREQUAL "")
         if(DEFINED ENV{CUDA_HOME} AND NOT $ENV{CUDA_HOME} STREQUAL "")
