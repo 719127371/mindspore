@@ -62,7 +62,8 @@ if(MSVC)
 endif()
 
 if(ENABLE_GPU AND GPU_BACKEND_CUDA)
-    include(${CMAKE_SOURCE_DIR}/cmake/external_libs/cub.cmake)
+    # CUB is bundled with CUDA Toolkit (CUDA >= 11). Do not download or build CUB as a third-party dependency.
+    # CUDA include paths are configured in `cmake/gpu_env_setup.cmake`.
     if(ENABLE_MPI)
         include(${CMAKE_SOURCE_DIR}/cmake/external_libs/nccl.cmake)
     endif()
