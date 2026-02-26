@@ -3135,7 +3135,7 @@ def eq(input, other):
         - The shapes of the inputs can be broadcasted to each other.
 
     Args:
-        input (Union[Tensor, Number]): The first input.
+        input (Union[Tensor]): The first input.
         other (Union[Tensor, Number]): The second input.
 
     Returns:
