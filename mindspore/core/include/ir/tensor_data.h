@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <utility>
 #include <type_traits>
+#include <limits>
 #include <complex>
 #include "mindapi/base/macros.h"
 #include "utils/os.h"
@@ -545,11 +546,36 @@ class TensorDataImpl : public TensorData {
     data_.reset(nullptr);
   }
 
-  ssize_t size() const override { return static_cast<ssize_t>(data_size_); }
+  ssize_t size() const override {
+    if (data_size_ > kSSizeMax) {
+      MS_EXCEPTION(ValueError) << "Tensor size overflow: " << data_size_
+                               << " exceeds SSIZE_MAX and cannot be represented as ssize_t";
+    }
+    return static_cast<ssize_t>(data_size_);
+  }
 
-  ssize_t itemsize() const override { return static_cast<ssize_t>(sizeof(T)); }
+  ssize_t itemsize() const override {
+    constexpr size_t isz = sizeof(T);
+    if (isz > kSSizeMax) {
+      MS_EXCEPTION(ValueError) << "Tensor itemsize overflow: " << isz
+                               << " exceeds SSIZE_MAX and cannot be represented as ssize_t";
+    }
+    return static_cast<ssize_t>(isz);
+  }
 
-  ssize_t nbytes() const override { return size() * itemsize(); }
+  ssize_t nbytes() const override {
+    auto sz = static_cast<size_t>(size());
+    auto isz = static_cast<size_t>(itemsize());
+    if (sz > SIZE_MAX / isz) {
+      MS_EXCEPTION(ValueError) << "Tensor nbytes overflow: " << sz << " * " << isz << " exceeds SIZE_MAX";
+    }
+    auto nbytes_size = sz * isz;
+    if (nbytes_size > kSSizeMax) {
+      MS_EXCEPTION(ValueError) << "Tensor nbytes overflow: " << sz << " * " << isz
+                               << " exceeds SSIZE_MAX and cannot be represented as ssize_t";
+    }
+    return static_cast<ssize_t>(nbytes_size);
+  }
 
   ssize_t ndim() const override { return static_cast<ssize_t>(ndim_); }
 
@@ -633,6 +659,8 @@ class TensorDataImpl : public TensorData {
   }
 
  private:
+  static constexpr size_t kSSizeMax = static_cast<size_t>(std::numeric_limits<ssize_t>::max());
+
   void RemoveOffloadFile() {
     if (!file_path_.empty()) {
       TempFileManager::GetInstance().RemoveFile(file_path_);
