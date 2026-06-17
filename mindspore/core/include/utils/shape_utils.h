@@ -41,8 +41,7 @@ inline size_t SizeOf(const ShapeVector &shape) {
       return 0;
     }
     if (SIZE_MAX / dim < data_size) {
-      MS_EXCEPTION(ValueError) << "The product value of shape (" << ShapeVectorToString(shape)
-                               << ") exceeds the maximum value of size_t: " << SIZE_MAX;
+      MS_EXCEPTION(ValueError) << "The product value of shape (" << ShapeVectorToString(shape) << ") exceeds the maximum value of size_t: " << SIZE_MAX;
     }
     data_size *= static_cast<size_t>(dim);
   }
