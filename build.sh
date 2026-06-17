@@ -19,6 +19,7 @@ BASEPATH=$(cd "$(dirname $0)"; pwd)
 export CUDA_PATH=""
 export BUILD_PATH="${BASEPATH}/build/"
 
+
 source ./scripts/build/usage.sh
 source ./scripts/build/default_options.sh
 source ./scripts/build/option_proc_debug.sh
