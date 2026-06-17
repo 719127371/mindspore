@@ -36,7 +36,22 @@ TensorPtr from_spec(TypeId data_type, const ShapeVector &shape, device::DeviceTy
 
 TensorPtr from_spec_fast(TypeId data_type, const ShapeVector &shape, device::DeviceType device_type) {
   if (device_type == device::DeviceType::kCPU) {
-    auto nbytes = abstract::TypeIdSize(data_type) * SizeOf(shape);
+    auto type_size = abstract::TypeIdSize(data_type);
+    auto num_elements = SizeOf(shape);
+    if (type_size > 0 && num_elements > 0) {
+      if (num_elements > SIZE_MAX / type_size) {
+        MS_EXCEPTION(ValueError) << "Tensor byte size overflow: " << num_elements << " elements * " << type_size
+                                 << " bytes per element exceeds SIZE_MAX";
+      }
+      constexpr size_t kMaxTensorBytes = 8ULL << 30;  // 8GB max per tensor
+      if (num_elements > kMaxTensorBytes / type_size) {
+        MS_EXCEPTION(ValueError) << "Tensor size exceeds maximum allowed: " << num_elements << " elements * "
+                                 << type_size
+                                 << " bytes = " << (static_cast<double>(num_elements) * type_size / (1ULL << 30))
+                                 << " GiB, max allowed is " << (kMaxTensorBytes >> 30) << " GiB";
+      }
+    }
+    auto nbytes = num_elements * type_size;
     // Allocate memory without initializing.
     auto buffer = std::malloc(nbytes);
     auto device_address = DeviceAddressMaker(buffer, data_type, shape)

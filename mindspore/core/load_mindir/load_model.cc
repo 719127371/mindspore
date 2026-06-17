@@ -627,8 +627,18 @@ ValuePtr MSANFModelParser::GenerateScalarGraphHolderValue(const mind_ir::ScalarG
 tensor::TensorPtr MSANFModelParser::GenerateTensorPtrFromTensorProto(const mind_ir::TensorProto &attr_tensor) {
   ShapeVector shape;
   const int attr_tensor_type = attr_tensor.data_type();
+  constexpr int kMaxTensorDims = 32;
+  if (attr_tensor.dims_size() > kMaxTensorDims) {
+    MS_LOG(ERROR) << "Tensor dims count " << attr_tensor.dims_size() << " exceeds max allowed " << kMaxTensorDims;
+    return nullptr;
+  }
   for (int i = 0; i < attr_tensor.dims_size(); ++i) {
-    shape.push_back(attr_tensor.dims(i));
+    auto dim = attr_tensor.dims(i);
+    if (dim < 0) {
+      MS_LOG(ERROR) << "Tensor dims[" << i << "] is negative: " << dim;
+      return nullptr;
+    }
+    shape.push_back(dim);
   }
   tensor::TensorPtr tensor = nullptr;
   if (!attr_tensor.has_compression_type() ||

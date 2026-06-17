@@ -549,7 +549,14 @@ class TensorDataImpl : public TensorData {
 
   ssize_t itemsize() const override { return static_cast<ssize_t>(sizeof(T)); }
 
-  ssize_t nbytes() const override { return size() * itemsize(); }
+  ssize_t nbytes() const override {
+    auto sz = data_size_;
+    auto isz = sizeof(T);
+    if (sz > 0 && isz > 0 && sz > SIZE_MAX / isz) {
+      MS_EXCEPTION(ValueError) << "Tensor nbytes overflow: " << sz << " * " << isz << " exceeds SIZE_MAX";
+    }
+    return static_cast<ssize_t>(sz * isz);
+  }
 
   ssize_t ndim() const override { return static_cast<ssize_t>(ndim_); }
 
