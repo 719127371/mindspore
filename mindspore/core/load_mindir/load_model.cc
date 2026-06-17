@@ -385,7 +385,24 @@ class MSANFModelParser {
 
   void SetLite() { is_lite_ = true; }
   bool IsLite() const { return is_lite_; }
-  void SetMindIRPath(const std::string &file_path) { mindir_path_ = file_path; }
+  void SetMindIRPath(const std::string &file_path) {
+    char resolved[PATH_MAX];
+#ifdef _WIN32
+    if (_fullpath(resolved, file_path.c_str(), PATH_MAX) != nullptr) {
+      mindir_path_ = std::string(resolved);
+    } else {
+      mindir_path_ = file_path;
+      MS_LOG(WARNING) << "Failed to resolve mindir path: " << file_path;
+    }
+#else
+    if (realpath(file_path.c_str(), resolved) != nullptr) {
+      mindir_path_ = std::string(resolved);
+    } else {
+      mindir_path_ = file_path;
+      MS_LOG(WARNING) << "Failed to resolve mindir path: " << file_path;
+    }
+#endif
+  }
   void SetExternalWeightBuffer(const void *weight_buffer, const size_t weight_size) {
     weight_buffer_ = std::make_pair(weight_buffer, weight_size);
   }
@@ -419,6 +436,10 @@ class MSANFModelParser {
   abstract::AbstractScalarPtr BuildAbstractScalar(const mind_ir::AttributeProto &attr_proto) const;
   bool SetValueForTopGraphParameter(const FuncGraphPtr &topGraph, const std::map<std::string, ValuePtr> &weights);
   bool GetTensorDataFromExternal(const mind_ir::TensorProto &tensor_proto, const tensor::TensorPtr &tensor_info);
+  bool LoadExternalTensorData(const mind_ir::TensorProto_ExternalDataProto &external_data, const unsigned char **data,
+                              size_t *buffer_size);
+  bool LoadPlainExternalFile(const std::string &file, const std::string &location, const unsigned char **data,
+                             size_t *buffer_size);
   bool BuildInputForFuncGraph(const ParameterPtr &node, const mind_ir::ValueInfoProto &value_proto);
   abstract::AbstractTensorPtr GetAbsTensorFromTensorProto(const mind_ir::TensorProto &tensor_proto);
   CNodePtr BuildCNodeForFuncGraph(const FuncGraphPtr &outputFuncGraph, const mind_ir::NodeProto &node_proto);
@@ -475,7 +496,7 @@ class MSANFModelParser {
   std::string mindir_dec_mode_;
   size_t mindir_dec_num_parallel_{0};
   bool little_endian_ = common::IsLittleByteOrder();
-  std::map<std::string, std::pair<std::unique_ptr<Byte[]>, size_t>> tenor_data_;
+  std::map<std::string, std::pair<std::unique_ptr<Byte[]>, size_t>> tensor_data_;
   bool is_kernel_graph_{false};
   std::list<std::pair<const AnfNodePtr, const mind_ir::AttributeProto *>> node_abstract_protos_;
 };
@@ -1068,6 +1089,100 @@ bool ValidateExternalDataBounds(int64_t offset, int64_t length, size_t buffer_si
   return true;
 }
 
+bool MSANFModelParser::LoadPlainExternalFile(const std::string &file, const std::string &location,
+                                             const unsigned char **data, size_t *buffer_size) {
+  std::basic_ifstream<char> fid(file, std::ios::in | std::ios::binary);
+  if (!fid) {
+    MS_LOG(EXCEPTION) << "Open file '" << file << "' failed, please check the correct of the file.";
+  }
+  (void)fid.seekg(0, std::ios_base::end);
+  size_t file_size = static_cast<size_t>(fid.tellg());
+  fid.clear();
+  (void)fid.seekg(0);
+  std::unique_ptr<char[]> plain_data(new (std::nothrow) char[file_size]);
+  if (plain_data == nullptr) {
+    MS_LOG(ERROR) << "Failed to create file buffer, file size: " << file_size << " bytes";
+    return false;
+  }
+  constexpr Byte is_little_endian = 1;
+  constexpr int byte_order_index = 0;
+  (void)fid.read(plain_data.get(), SizeToLong(file_size));
+  fid.close();
+  // if byte order is not same return false
+  if ((plain_data[byte_order_index] == is_little_endian) ^ little_endian()) {
+    MS_LOG(ERROR) << "The byte order of export MindIr device and load MindIr device is not same!";
+    return false;
+  }
+  *buffer_size = file_size;
+  *data = reinterpret_cast<const unsigned char *>(plain_data.get());
+  (void)tensor_data_.emplace(
+    location, std::make_pair(std::unique_ptr<Byte[]>(reinterpret_cast<Byte *>(plain_data.release())), *buffer_size));
+  return true;
+}
+
+bool MSANFModelParser::LoadExternalTensorData(const mind_ir::TensorProto_ExternalDataProto &external_data,
+                                              const unsigned char **data, size_t *buffer_size) {
+  const std::string &location = external_data.location();
+  if (location.empty()) {
+    MS_LOG(ERROR) << "External data location is empty.";
+    return false;
+  }
+  if (location[0] == '/' || location.find("..") != std::string::npos) {
+    MS_LOG(ERROR) << "External data location contains invalid path: " << location;
+    return false;
+  }
+  std::string file = mindir_path_ + "/" + location;
+  if (mindir_dec_key_ == nullptr && weight_buffer_.first == nullptr) {
+    char resolved_path[PATH_MAX];
+#ifdef _WIN32
+    if (_fullpath(resolved_path, file.c_str(), PATH_MAX) == nullptr) {
+      MS_LOG(ERROR) << "Failed to resolve external data path: " << file;
+      return false;
+    }
+#else
+    if (!realpath(file.c_str(), resolved_path)) {
+      MS_LOG(ERROR) << "Failed to resolve external data path: " << file;
+      return false;
+    }
+#endif
+    std::string resolved_str(resolved_path);
+    if (resolved_str.compare(0, mindir_path_.size(), mindir_path_) != 0 ||
+        (resolved_str.size() > mindir_path_.size() && resolved_str[mindir_path_.size()] != '/')) {
+      MS_LOG(ERROR) << "External data path escapes model directory: " << location << " resolves to " << resolved_str;
+      return false;
+    }
+    file = resolved_str;
+  }
+  if (weight_buffer_.first == nullptr && mindir_dec_key_ != nullptr) {
+    size_t plain_len;
+    auto plain_data =
+      Decrypt(&plain_len, file, mindir_dec_key_, mindir_key_size_, mindir_dec_mode_, mindir_dec_num_parallel_);
+    if (plain_data == nullptr) {
+      MS_LOG(ERROR) << "Decrypt MindIR file failed, please check the correctness of the dec_key or dec_mode.";
+      return false;
+    }
+    constexpr Byte is_little_endian = 1;
+    constexpr int byte_order_index = 0;
+    if ((plain_data[byte_order_index] == is_little_endian) ^ little_endian()) {
+      MS_LOG(ERROR) << "The byte order of export MindIr device and load MindIr device is not same!";
+      return false;
+    }
+    *buffer_size = plain_len;
+    *data = plain_data.get();
+    (void)tensor_data_.emplace(location, std::make_pair(std::move(plain_data), *buffer_size));
+  } else if (weight_buffer_.first == nullptr) {
+    return LoadPlainExternalFile(file, location, data, buffer_size);
+  } else if (mindir_dec_key_ != nullptr) {
+    MS_LOG(ERROR)
+      << "Currently, the external weight data doesn't support encryption if weight is passed by buffer not file.";
+    return false;
+  } else {
+    *data = reinterpret_cast<const unsigned char *>(weight_buffer_.first);
+    *buffer_size = weight_buffer_.second;
+  }
+  return true;
+}
+
 bool MSANFModelParser::GetTensorDataFromExternal(const mind_ir::TensorProto &tensor_proto,
                                                  const tensor::TensorPtr &tensor_info) {
   if (!tensor_proto.has_external_data()) {
@@ -1078,65 +1193,13 @@ bool MSANFModelParser::GetTensorDataFromExternal(const mind_ir::TensorProto &ten
   const auto &external_data = tensor_proto.external_data();
   const auto offset = external_data.offset();
   const auto length = external_data.length();
-  auto it = tenor_data_.find(external_data.location());
-  if (it != tenor_data_.end()) {
+  auto it = tensor_data_.find(external_data.location());
+  if (it != tensor_data_.end()) {
     data = it->second.first.get();
     buffer_size = it->second.second;
   } else {
-    std::string file = mindir_path_ + "/" + external_data.location();
-    if (weight_buffer_.first == nullptr && mindir_dec_key_ != nullptr) {
-      size_t plain_len;
-      auto plain_data =
-        Decrypt(&plain_len, file, mindir_dec_key_, mindir_key_size_, mindir_dec_mode_, mindir_dec_num_parallel_);
-      if (plain_data == nullptr) {
-        MS_LOG(ERROR) << "Decrypt MindIR file failed, please check the correctness of the dec_key or dec_mode.";
-        return false;
-      }
-      constexpr Byte is_little_endian = 1;
-      constexpr int byte_order_index = 0;
-      if ((plain_data[byte_order_index] == is_little_endian) ^ little_endian()) {
-        MS_LOG(ERROR) << "The byte order of export MindIr device and load MindIr device is not same!";
-        return false;
-      }
-      buffer_size = plain_len;
-      data = plain_data.get();
-      (void)tenor_data_.emplace(external_data.location(), std::make_pair(std::move(plain_data), buffer_size));
-    } else if (weight_buffer_.first == nullptr) {
-      // Read file
-      std::basic_ifstream<char> fid(file, std::ios::in | std::ios::binary);
-      if (!fid) {
-        MS_LOG(EXCEPTION) << "Open file '" << file << "' failed, please check the correct of the file.";
-      }
-      (void)fid.seekg(0, std::ios_base::end);
-      size_t file_size = static_cast<size_t>(fid.tellg());
-      fid.clear();
-      (void)fid.seekg(0);
-      std::unique_ptr<char[]> plain_data(new (std::nothrow) char[file_size]);
-      if (plain_data == nullptr) {
-        MS_LOG(ERROR) << "Failed to create file buffer, file size: " << file_size << " bytes";
-        return false;
-      }
-      constexpr Byte is_little_endian = 1;
-      constexpr int byte_order_index = 0;
-      (void)fid.read(plain_data.get(), SizeToLong(file_size));
-      fid.close();
-      // if byte order is not same return false
-      if ((plain_data[byte_order_index] == is_little_endian) ^ little_endian()) {
-        MS_LOG(ERROR) << "The byte order of export MindIr device and load MindIr device is not same!";
-        return false;
-      }
-      buffer_size = file_size;
-      data = reinterpret_cast<const unsigned char *>(plain_data.get());
-      (void)tenor_data_.emplace(
-        external_data.location(),
-        std::make_pair(std::unique_ptr<Byte[]>(reinterpret_cast<Byte *>(plain_data.release())), buffer_size));
-    } else if (mindir_dec_key_ != nullptr) {
-      MS_LOG(ERROR)
-        << "Currently, the external weight data doesn't support encryption if weight is passed by buffer not file.";
+    if (!LoadExternalTensorData(external_data, &data, &buffer_size)) {
       return false;
-    } else {
-      data = reinterpret_cast<const unsigned char *>(weight_buffer_.first);
-      buffer_size = weight_buffer_.second;
     }
   }
 
@@ -2859,18 +2922,75 @@ bool MSANFModelParser::BuildAttrForCNode(const CNodePtr &cnode, const mind_ir::N
   return true;
 }
 
-bool get_all_files(const std::string &dir_in, std::vector<std::string> *files) {
+struct DirScanBudget {
+  size_t max_depth = 16;
+  size_t max_files = 10000;
+  size_t depth = 0;
+};
+
+bool get_all_files(const std::string &dir_in, std::vector<std::string> *files, DirScanBudget *budget = nullptr);
+
+bool ProcessDirEntry(const std::string &name, std::vector<std::string> *files, DirScanBudget *budget) {
+  struct stat st;
+#ifdef _WIN32
+  int ret = stat(name.c_str(), &st);
+#else
+  int ret = lstat(name.c_str(), &st);
+#endif
+  if (ret != 0) {
+    MS_LOG(ERROR) << "lstat error, ret is : " << ret;
+    return false;
+  }
+#ifndef _WIN32
+  if (S_ISLNK(st.st_mode)) {
+    MS_LOG(WARNING) << "Skipping symbolic link in variables dir: " << name;
+    return true;
+  }
+#endif
+  if (S_ISDIR(st.st_mode)) {
+    if (!get_all_files(name, files, budget)) {
+      MS_LOG(ERROR) << "Get files failed, ret is : " << ret;
+      return false;
+    }
+  } else if (S_ISREG(st.st_mode)) {
+    if (budget != nullptr && files->size() >= budget->max_files) {
+      MS_LOG(ERROR) << "File count exceeds limit: " << budget->max_files;
+      return false;
+    }
+    files->push_back(name);
+  }
+  return true;
+}
+
+bool get_all_files(const std::string &dir_in, std::vector<std::string> *files, DirScanBudget *budget) {
   if (dir_in.empty()) {
     return false;
   }
   struct stat s;
+#ifdef _WIN32
   int ret = stat(dir_in.c_str(), &s);
+#else
+  int ret = lstat(dir_in.c_str(), &s);
+#endif
   if (ret != 0) {
-    MS_LOG(ERROR) << "stat error, ret is : " << ret;
+    MS_LOG(ERROR) << "lstat error, ret is : " << ret;
     return false;
   }
+#ifndef _WIN32
+  if (S_ISLNK(s.st_mode)) {
+    MS_LOG(WARNING) << "Skipping symbolic link in variables dir: " << dir_in;
+    return true;
+  }
+#endif
   if (!S_ISDIR(s.st_mode)) {
     return false;
+  }
+  if (budget != nullptr) {
+    if (budget->depth >= budget->max_depth) {
+      MS_LOG(ERROR) << "Directory depth exceeds limit: " << budget->max_depth;
+      return false;
+    }
+    budget->depth++;
   }
   DIR *open_dir = opendir(dir_in.c_str());
   if (open_dir == nullptr) {
@@ -2878,27 +2998,18 @@ bool get_all_files(const std::string &dir_in, std::vector<std::string> *files) {
   }
   dirent *p = nullptr;
   while ((p = readdir(open_dir)) != nullptr) {
-    struct stat st;
     if (p->d_name[0] != '.') {
       std::string name = dir_in + std::string("/") + std::string(p->d_name);
-      ret = stat(name.c_str(), &st);
-      if (ret != 0) {
-        MS_LOG(ERROR) << "stat error, ret is : " << ret;
+      if (!ProcessDirEntry(name, files, budget)) {
         closedir(open_dir);
         return false;
-      }
-      if (S_ISDIR(st.st_mode)) {
-        if (!get_all_files(name, files)) {
-          MS_LOG(ERROR) << "Get files failed, ret is : " << ret;
-          closedir(open_dir);
-          return false;
-        }
-      } else if (S_ISREG(st.st_mode)) {
-        files->push_back(name);
       }
     }
   }
   closedir(open_dir);
+  if (budget != nullptr) {
+    budget->depth--;
+  }
   return true;
 }
 
@@ -3087,12 +3198,18 @@ FuncGraphPtr MindIRLoader::LoadMindIR(const std::string &file_name,
     std::ifstream ifs(var_path);
     if (ifs.good()) {
       MS_LOG(DEBUG) << "MindIR file has variables path, load parameter into graph.";
-      (void)get_all_files(var_path, &files);
+      DirScanBudget budget;
+      if (!get_all_files(var_path, &files, &budget)) {
+        MS_LOG(ERROR) << "Failed to scan variables directory.";
+        return nullptr;
+      }
     } else {
       MS_LOG(ERROR) << "Load graph's variable folder failed, please check the correctness of variable folder.";
       return nullptr;
     }
 
+    constexpr size_t kMaxTotalParamBytes = 10ULL << 30;  // 10GB cumulative limit
+    size_t total_param_bytes = 0;
     size_t file_size = files.size();
     mind_ir::GraphProto *mod_graph = origin_model.mutable_graph();
     for (size_t file_index = 0; file_index < file_size; file_index++) {
@@ -3102,6 +3219,11 @@ FuncGraphPtr MindIRLoader::LoadMindIR(const std::string &file_name,
       }
 
       for (int param_index = 0; param_index < param_graph.parameter_size(); param_index++) {
+        total_param_bytes += param_graph.parameter(param_index).raw_data().size();
+        if (total_param_bytes > kMaxTotalParamBytes) {
+          MS_LOG(ERROR) << "Cumulative parameter size exceeds limit: " << kMaxTotalParamBytes;
+          return nullptr;
+        }
         mind_ir::TensorProto *param_proto = mod_graph->add_parameter();
         param_proto->set_name(param_graph.parameter(param_index).name());
         param_proto->set_data_type(param_graph.parameter(param_index).data_type());
