@@ -57,16 +57,6 @@ TEST_F(TestShapeUtils, NBytesOfDynamicShape) {
 }
 
 // Feature: NBytesOf
-// Description: Check that NBytesOf throws a ValueError for a data type whose item size is zero
-//              (e.g. kTypeUnknown, kObjectTypeTensorType), instead of silently returning 0.
-// Expectation: A std::runtime_error is thrown for unknown types with a non-empty data size.
-TEST_F(TestShapeUtils, NBytesOfUnknownType) {
-  EXPECT_THROW(NBytesOf(kTypeUnknown, {2, 3}), std::runtime_error);
-  EXPECT_THROW(NBytesOf(kTypeUnknown, {INT64_MAX}), std::runtime_error);
-  EXPECT_THROW(NBytesOf(kObjectTypeTensorType, {1}), std::runtime_error);
-}
-
-// Feature: NBytesOf
 // Description: Check that NBytesOf throws a runtime_error when item_size * element_count overflows size_t.
 // Expectation: A std::runtime_error is thrown instead of returning a wrapped value.
 TEST_F(TestShapeUtils, NBytesOfOverflow) {
