@@ -37,6 +37,9 @@ TensorPtr from_spec(TypeId data_type, const ShapeVector &shape, device::DeviceTy
 
 TensorPtr from_spec_fast(TypeId data_type, const ShapeVector &shape, device::DeviceType device_type) {
   if (device_type == device::DeviceType::kCPU) {
+    if(abstract::TypeIdSize(data_type) == 0) {
+      MS_EXCEPTION(ValueError) << "Failed to allocate unknown data_type:" << data_type << ".";
+    }
     auto nbytes = NBytesOf(data_type, shape);
     // Allocate memory without initializing.
     auto buffer = std::malloc(nbytes);
