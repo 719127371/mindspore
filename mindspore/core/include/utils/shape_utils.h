@@ -52,6 +52,9 @@ inline size_t SizeOf(const ShapeVector &shape) {
 
 inline size_t NBytesOf(TypeId data_type, const ShapeVector &shape) {
   auto item_size = abstract::TypeIdSize(data_type);
+  if (item_size == 0) {
+    MS_EXCEPTION(ValueError) << "Cannot calculate tensor storage size: unsupported data type: " << data_type << ".";
+  }
   auto data_size = SizeOf(shape);
   if (SIZE_MAX / item_size < data_size) {
     MS_EXCEPTION(ValueError) << "The total byte size of tensor (shape: " << ShapeVectorToString(shape)
