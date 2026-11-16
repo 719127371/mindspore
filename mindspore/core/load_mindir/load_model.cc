@@ -684,8 +684,13 @@ class MSANFModelParser {
   bool GetAttrValueForCNode(const PrimitivePtr &prim, const mind_ir::AttributeProto &attr_proto);
   bool SetPrimitiveAttrWithType(const PrimitivePtr &prim, const mind_ir::AttributeProto &attr_proto);
   bool ObtainCNodeAttrInTypeForm(const PrimitivePtr &prim, const mind_ir::AttributeProto &attr_proto);
-  void ObtainCNodeAttrInScalarForm(const mind_ir::AttributeProto &attr_proto,
+  bool ObtainCNodeAttrInScalarForm(const mind_ir::AttributeProto &attr_proto,
                                    mindspore::HashMap<std::string, ValuePtr> *multi_value_map);
+  bool AddScalarFormAttrToPrimitive(const PrimitivePtr &prim, const std::string &attr_name,
+                                    const std::string &ref_attr_name,
+                                    const mindspore::HashMap<std::string, ValuePtr> &multi_value_map);
+  bool BuildScalarFormValueNode(const std::string &value_node_name, const mind_ir::AttributeProto &attr_proto,
+                                const std::string &ref_attr_name);
   ValuePtr ParseAttrInScalarForm(const mind_ir::AttributeProto &attr_proto, int index);
   ValuePtr ObtainCNodeAttrInSingleScalarForm(const mind_ir::AttributeProto &attr_proto);
   bool ObtainCNodeAttrInTensorForm(const PrimitivePtr &prim, const mind_ir::AttributeProto &attr_proto);
@@ -1814,6 +1819,11 @@ ValuePtr MSANFModelParser::ParseAttrInScalarForm(const mind_ir::AttributeProto &
       return ParseAttrInScalar_int32_t_bool(attr_proto, index);
     }
     case mind_ir::AttributeProto_AttributeType_TENSORS: {
+      if (index < 0 || index >= attr_proto.tensors_size()) {
+        MS_LOG(ERROR) << "Attr '" << attr_proto.name() << "' is of TENSORS type, but the tensor index " << index
+                      << " is out of range, tensors size: " << attr_proto.tensors_size() << ".";
+        return nullptr;
+      }
       const int attr_tensor_type = attr_proto.tensors(index).data_type();
       if (kDefaultValueSwitchMap.find(attr_tensor_type) == kDefaultValueSwitchMap.end()) {
         MS_LOG(ERROR) << "Obtain attr in type-form has not support input type:" << attr_tensor_type;
@@ -1827,21 +1837,108 @@ ValuePtr MSANFModelParser::ParseAttrInScalarForm(const mind_ir::AttributeProto &
   }
 }
 
-void MSANFModelParser::ObtainCNodeAttrInScalarForm(const mind_ir::AttributeProto &attr_proto,
+bool MSANFModelParser::ObtainCNodeAttrInScalarForm(const mind_ir::AttributeProto &attr_proto,
                                                    mindspore::HashMap<std::string, ValuePtr> *multi_value_map) {
   string name;
-  auto func = [&name, &multi_value_map, this](const mind_ir::AttributeProto &attr_proto, int length) -> void {
+  bool parse_success = true;
+  auto func = [&name, &multi_value_map, &parse_success, this](const mind_ir::AttributeProto &attr_proto,
+                                                              int length) -> void {
     for (int i = 0; i < length; ++i) {
       auto res = this->ParseAttrInScalarForm(attr_proto, i);
+      if (res == nullptr) {
+        parse_success = false;
+        return;
+      }
       name = "value" + std::to_string(i + 1);
       (void)multi_value_map->emplace(name, res);
     }
   };
-  func(attr_proto, attr_proto.ints_size());
-  func(attr_proto, attr_proto.doubles_size());
-  func(attr_proto, attr_proto.floats_size());
-  func(attr_proto, attr_proto.strings_size());
-  func(attr_proto, attr_proto.tensors_size());
+  // Every element of a scalar-form attribute is stored in the repeated field that matches its
+  // declared type, so only that field may drive the element count. Indexing one field with
+  // the size of another (e.g. tensors with ints_size()) reads out of bounds when an
+  // AttributeProto carries mismatched fields.
+  switch (attr_proto.type()) {
+    case mind_ir::AttributeProto_AttributeType_STRING:
+      func(attr_proto, attr_proto.strings_size());
+      break;
+    case mind_ir::AttributeProto_AttributeType_INT8:
+    case mind_ir::AttributeProto_AttributeType_INT16:
+    case mind_ir::AttributeProto_AttributeType_INT32:
+    case mind_ir::AttributeProto_AttributeType_INT64:
+    case mind_ir::AttributeProto_AttributeType_UINT8:
+    case mind_ir::AttributeProto_AttributeType_UINT16:
+    case mind_ir::AttributeProto_AttributeType_UINT32:
+    case mind_ir::AttributeProto_AttributeType_UINT64:
+    case mind_ir::AttributeProto_AttributeType_BOOL:
+      func(attr_proto, attr_proto.ints_size());
+      break;
+    case mind_ir::AttributeProto_AttributeType_FLOAT:
+      func(attr_proto, attr_proto.floats_size());
+      break;
+    case mind_ir::AttributeProto_AttributeType_DOUBLE:
+      func(attr_proto, attr_proto.doubles_size());
+      break;
+    case mind_ir::AttributeProto_AttributeType_TENSORS:
+      if (!CheckAttrHasTensor(attr_proto)) {
+        return false;
+      }
+      func(attr_proto, attr_proto.tensors_size());
+      break;
+    default:
+      MS_LOG(ERROR) << "Obtain attr in scalar-form has not support input type: " << static_cast<int>(attr_proto.type())
+                    << ", attr '" << attr_proto.name() << "'.";
+      return false;
+  }
+  return parse_success;
+}
+
+bool MSANFModelParser::AddScalarFormAttrToPrimitive(const PrimitivePtr &prim, const std::string &attr_name,
+                                                    const std::string &ref_attr_name,
+                                                    const mindspore::HashMap<std::string, ValuePtr> &multi_value_map) {
+  MS_EXCEPTION_IF_NULL(prim);
+  ValuePtr value;
+  if (ref_attr_name.find("Tuple") != std::string::npos) {
+    value = ParserScalarAttrValue<ValueTuple>(ref_attr_name, multi_value_map);
+  } else {
+    value = ParserScalarAttrValue<ValueList>(ref_attr_name, multi_value_map);
+  }
+  if (value == nullptr) {
+    MS_LOG(ERROR) << "Parse attr in scalar-form failed, attr '" << attr_name << "' ref_attr_name: " << ref_attr_name
+                  << ".";
+    return false;
+  }
+  (void)prim->AddAttr(attr_name, value);
+  return true;
+}
+
+bool MSANFModelParser::BuildScalarFormValueNode(const std::string &value_node_name,
+                                                const mind_ir::AttributeProto &attr_proto,
+                                                const std::string &ref_attr_name) {
+  mindspore::HashMap<std::string, ValuePtr> multi_value_map;
+  if (!ObtainCNodeAttrInScalarForm(attr_proto, &multi_value_map)) {
+    return false;
+  }
+  if (multi_value_map.empty()) {
+    MS_LOG(ERROR) << "Attr '" << attr_proto.name() << "' has no scalar element for ref_attr_name: " << ref_attr_name
+                  << ", the ValueNode '" << value_node_name << "' is not built.";
+    return false;
+  }
+  ValuePtr value;
+  if (ref_attr_name.find("Tuple") != std::string::npos) {
+    value = ParserScalarAttrValue<ValueTuple>(ref_attr_name, multi_value_map);
+  } else {
+    value = ParserScalarAttrValue<ValueList>(ref_attr_name, multi_value_map);
+  }
+  if (value == nullptr) {
+    MS_LOG(ERROR) << "Failed to build the value of the ValueNode, attr '" << attr_proto.name()
+                  << "', ref_attr_name: " << ref_attr_name << ", value_node_name: " << value_node_name << ".";
+    return false;
+  }
+  auto new_value_node = NewValueNode(value);
+  MS_EXCEPTION_IF_NULL(new_value_node);
+  new_value_node->set_abstract(value->ToAbstract());
+  anfnode_build_map_[value_node_name] = new_value_node;
+  return true;
 }
 
 ValuePtr MSANFModelParser::ObtainCNodeAttrInSingleScalarForm(const mind_ir::AttributeProto &attr_proto) {
@@ -1986,7 +2083,17 @@ bool MSANFModelParser::GetAttrValueForCNode(const PrimitivePtr &prim, const mind
         (void)prim->AddAttr(attr_name, std::make_shared<ValueList>(std::vector<ValuePtr>()));
         break;
       }
-      ObtainCNodeAttrInScalarForm(attr_proto, &multi_value_map);
+      if (!ObtainCNodeAttrInScalarForm(attr_proto, &multi_value_map)) {
+        return false;
+      }
+      if (multi_value_map.empty()) {
+        MS_LOG(ERROR) << "Attr '" << attr_name << "' has no scalar element for ref_attr_name: " << ref_attr_name
+                      << ", the attribute is ignored.";
+        break;
+      }
+      if (!AddScalarFormAttrToPrimitive(prim, attr_name, ref_attr_name, multi_value_map)) {
+        return false;
+      }
       break;
     }
     case FORM_PARSE_TENSOR: {
@@ -2000,16 +2107,6 @@ bool MSANFModelParser::GetAttrValueForCNode(const PrimitivePtr &prim, const mind
     default:
       MS_LOG(ERROR) << "parse attr type don't support the ref_attr_name: " << ref_attr_name;
       return false;
-  }
-
-  if (type == FORM_PARSE_SCALAR && multi_value_map.size() != 0) {
-    if (ref_attr_name.find("Tuple") != std::string::npos) {
-      auto value_tuple_ptr = ParserScalarAttrValue<ValueTuple>(ref_attr_name, multi_value_map);
-      (void)prim->AddAttr(attr_name, value_tuple_ptr);
-    } else {
-      auto value_list_ptr = ParserScalarAttrValue<ValueList>(ref_attr_name, multi_value_map);
-      (void)prim->AddAttr(attr_name, value_list_ptr);
-    }
   }
   return true;
 }
@@ -2331,7 +2428,6 @@ bool MSANFModelParser::GetAttrValueForValueNode(const std::string &value_node_na
   const std::string &ref_attr_name = attr_proto.ref_attr_name();
   ParseForm type = GetParseFormType(ref_attr_name);
   ValueNodePtr new_value_node;
-  mindspore::HashMap<std::string, ValuePtr> multi_value_map;
   switch (type) {
     case FORM_PARSE_TYPE: {
       if (!CheckAttrHasTensor(attr_proto)) {
@@ -2364,7 +2460,9 @@ bool MSANFModelParser::GetAttrValueForValueNode(const std::string &value_node_na
         (void)ObtainValueNodeInTupleTensorForm(value_node_name, attr_proto);
         break;
       }
-      ObtainCNodeAttrInScalarForm(attr_proto, &multi_value_map);
+      if (!BuildScalarFormValueNode(value_node_name, attr_proto, ref_attr_name)) {
+        return false;
+      }
       break;
     }
     case FORM_PARSE_TENSOR: {
@@ -2385,28 +2483,6 @@ bool MSANFModelParser::GetAttrValueForValueNode(const std::string &value_node_na
     default:
       MS_LOG(ERROR) << "parse attr type don't support the ref_attr_name: " << ref_attr_name;
       return false;
-  }
-  if (type == FORM_PARSE_SCALAR && !multi_value_map.empty()) {
-    if (ref_attr_name.find("Tuple") != std::string::npos) {
-      auto value_tuple_ptr = ParserScalarAttrValue<ValueTuple>(ref_attr_name, multi_value_map);
-      if (value_tuple_ptr == nullptr) {
-        MS_LOG(ERROR) << "Failed to build the value of the ValueNode, attr_proto:" << attr_proto.DebugString()
-                      << ", value_node_name:" << value_node_name;
-        return false;
-      }
-      new_value_node = NewValueNode(value_tuple_ptr);
-      new_value_node->set_abstract(value_tuple_ptr->ToAbstract());
-    } else {
-      auto value_list_ptr = ParserScalarAttrValue<ValueList>(ref_attr_name, multi_value_map);
-      if (value_list_ptr == nullptr) {
-        MS_LOG(ERROR) << "Failed to build the value of the ValueNode, attr_proto:" << attr_proto.DebugString()
-                      << ", value_node_name:" << value_node_name;
-        return false;
-      }
-      new_value_node = NewValueNode(value_list_ptr);
-      new_value_node->set_abstract(value_list_ptr->ToAbstract());
-    }
-    anfnode_build_map_[value_node_name] = new_value_node;
   }
   return true;
 }
