@@ -2,6 +2,8 @@
 
 import contextlib
 import threading
+from functools import wraps
+
 import msadapter
 
 
@@ -279,6 +281,39 @@ def handle_torch_dispatch(func, relevant_args, *args, **kwargs):
     raise TypeError(
         f"no implementation found for '{func}' on types that implement __torch_dispatch__: {types}"
     )
+
+
+def bridge_torch_protocol(local_func):
+    """Bridge an adapter entrypoint into the Tensor subclass dispatch protocols.
+
+    Adapter operators run in MindSpore rather than PyTorch's dispatcher, so a
+    Tensor subclass never sees the call unless the entrypoint hands it over.
+    Hooking at the wrapper level instead of in the function body keeps the raw
+    ``*args, **kwargs`` the caller wrote. That matters for operators whose
+    optional parameters do not mean the same thing when they are filled in with
+    their defaults: a factory such as ``empty_like`` has six optional keywords,
+    and a distributed tensor decides its own device and layout instead of
+    accepting a request that was already normalized by the adapter signature.
+
+    ``functools.wraps`` is required rather than cosmetic. The wrapper is what a
+    hook receives as ``func``, and subclass libraries look an operator up by
+    ``func.__name__``, so the name has to survive the wrapping.
+
+    Every argument is offered for protocol detection because the subclass
+    instance may sit in any position, as in ``linear(plain_tensor, wrapped)``.
+    ``get_dispatch_flags`` itself skips arguments whose type has no custom
+    implementation, including plain tensors.
+    """
+    @wraps(local_func)
+    def entrypoint(*args, **kwargs):
+        relevant_args = args + tuple(kwargs.values())
+        has_function, has_dispatch = get_dispatch_flags(relevant_args)
+        if has_function:
+            return handle_torch_function(entrypoint, relevant_args, *args, **kwargs)
+        if has_dispatch:
+            return handle_torch_dispatch(entrypoint, relevant_args, *args, **kwargs)
+        return local_func(*args, **kwargs)
+    return entrypoint
 
 
 def is_tensor_like(inp):

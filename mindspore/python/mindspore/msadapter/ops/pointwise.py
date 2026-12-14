@@ -2,6 +2,7 @@
 import mindspore
 from mindspore import ops, mint
 from ..configs import use_pyboost, use_mint_pynative
+from ..overrides import bridge_torch_protocol
 from ._inner import call_ms_func, _copy_out
 from ._promotion import normalize_scalar, promote_tensors
 
@@ -258,6 +259,7 @@ def erfinv(input, *, out=None):
 has_exp = hasattr(mindspore.mint, 'exp')
 has_inplace_exp = hasattr(mindspore.Tensor, 'exp_')
 def exp(input, out=None):
+    """Element-wise exponential ``e ** input``."""
     if has_inplace_exp:
         return inplace_exp(input, out)
 
@@ -270,6 +272,7 @@ def exp(input, out=None):
     return output
 
 def inplace_exp(input, out=None):
+    """Element-wise exponential writing into ``out`` when it is given."""
     if out is None:
         if not isinstance(input, mindspore.Tensor):
             input = mindspore.tensor(input)
@@ -367,6 +370,7 @@ def lgamma(input):
 
 # log
 has_log = hasattr(mindspore.mint, 'log')
+@bridge_torch_protocol
 def log(input, *, out=None):
     if use_pyboost() and has_log:
         return call_ms_func(mindspore.mint.log, input, out=out)

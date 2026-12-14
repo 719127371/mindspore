@@ -14,10 +14,13 @@
 # ============================================================================
 """Tests for the Torch subclass protocol foundation exposed by MSAdapter."""
 
+import inspect
+
 import numpy as np
 import pytest
 
 from mindspore import msadapter as msa
+from mindspore.msadapter.overrides import bridge_torch_protocol
 
 # The helpers and assertions intentionally reach into dispatcher internals.
 # pylint: disable=protected-access
@@ -479,3 +482,172 @@ def test_delete_tensor_grad_clears_without_error():
     del x.grad
 
     assert x.grad is None
+
+
+def test_empty_like_forwards_the_caller_arguments_to_the_hook():
+    """
+    Feature: ``empty_like`` bridges the factory call into subclass hooks.
+    Description: Call ``empty_like`` on a subclass that delegates on local tensors.
+    Expectation: The hook sees ``empty_like`` with exactly the caller's arguments.
+    """
+    TorchFunctionTensor.calls.clear()
+    x = TorchFunctionTensor(msa.tensor([[1.0, 2.0], [3.0, 4.0]]))
+
+    output = msa.empty_like(x)
+
+    assert isinstance(output, TorchFunctionTensor)
+    assert tuple(output._local_tensor.shape) == (2, 2)
+    func, _, args, kwargs = TorchFunctionTensor.calls[-1]
+    assert func.__name__ == "empty_like"
+    assert args == (x,)
+    # The caller omitted every keyword, so the hook must not receive defaults.
+    assert kwargs == {}
+
+
+def test_empty_like_forwards_only_explicit_keywords():
+    """
+    Feature: ``empty_like`` keeps the shape of the original request.
+    Description: Pass one keyword explicitly and check what the hook receives.
+    Expectation: Only the explicit keyword is forwarded, without ``pin_memory`` or ``device``.
+    """
+    TorchFunctionTensor.calls.clear()
+    x = TorchFunctionTensor(msa.tensor([1.0, 2.0]))
+
+    output = msa.empty_like(x, dtype=msa.float32)
+
+    _, _, args, kwargs = TorchFunctionTensor.calls[-1]
+    assert args == (x,)
+    assert kwargs == {"dtype": msa.float32}
+    assert output._local_tensor.dtype == msa.float32
+
+
+def test_empty_like_reaches_the_dispatch_bridge():
+    """
+    Feature: ``empty_like`` also bridges ``__torch_dispatch__``-only subclasses.
+    Description: Call ``empty_like`` on a subclass that only overrides ``__torch_dispatch__``.
+    Expectation: The dispatch hook handles the call once and the result keeps the subclass.
+    """
+    TorchDispatchTensor.calls.clear()
+    x = TorchDispatchTensor(msa.tensor([[1.0]]))
+
+    output = msa.empty_like(x)
+
+    assert isinstance(output, TorchDispatchTensor)
+    assert [func.__name__ for func in TorchDispatchTensor.calls] == ["empty_like"]
+
+
+def test_empty_like_plain_tensor_still_allocates_locally():
+    """
+    Feature: Local allocation path of ``empty_like`` for plain tensors.
+    Description: Call ``empty_like`` on a plain tensor with and without ``requires_grad``.
+    Expectation: A plain tensor with the input's shape and dtype is allocated.
+    """
+    x = msa.tensor([[1.0, 2.0], [3.0, 4.0]], dtype=msa.float32)
+
+    output = msa.empty_like(x)
+
+    assert isinstance(output, msa.Tensor)
+    assert tuple(output.shape) == (2, 2)
+    assert output.dtype == msa.float32
+    assert not output.requires_grad
+    assert msa.empty_like(x, requires_grad=True).requires_grad
+
+
+def test_log_method_and_function_both_reach_the_hook():
+    """
+    Feature: ``Tensor.log`` and ``torch.log`` share the dispatch bridge.
+    Description: Call the method form and the function form on delegating subclasses.
+    Expectation: Each natural entrypoint dispatches once and keeps the subclass.
+    """
+    TorchFunctionTensor.calls.clear()
+    x = TorchFunctionTensor(msa.tensor([1.0, 2.0, 4.0]))
+
+    as_method = x.log()
+    as_function = msa.log(x)
+
+    expected = np.log(np.array([1.0, 2.0, 4.0], dtype=np.float32))
+    assert isinstance(as_method, TorchFunctionTensor)
+    assert isinstance(as_function, TorchFunctionTensor)
+    np.testing.assert_allclose(as_method._local_tensor.asnumpy(), expected, rtol=1e-6)
+    np.testing.assert_allclose(as_function._local_tensor.asnumpy(), expected, rtol=1e-6)
+    calls = TorchFunctionTensor.calls
+    assert [func.__name__ for func, _, _, _ in calls] == ["log", "log"]
+    assert calls[0][2] == (x,)
+    assert calls[0][3] == {}
+
+
+def test_log_forwards_out_and_writes_the_target():
+    """
+    Feature: ``out`` participates in the protocol detection of ``log``.
+    Description: Call ``log`` with one subclass input and one subclass ``out``.
+    Expectation: The hook receives ``out`` and the local storage is written.
+    """
+    TorchFunctionTensor.calls.clear()
+    x = TorchFunctionTensor(msa.tensor([1.0, 4.0]))
+    out = TorchFunctionTensor(msa.tensor([0.0, 0.0]))
+
+    result = msa.log(x, out=out)
+
+    _, _, args, kwargs = TorchFunctionTensor.calls[-1]
+    assert args == (x,)
+    assert kwargs == {"out": out}
+    assert isinstance(result, TorchFunctionTensor)
+    np.testing.assert_allclose(out._local_tensor.asnumpy(), np.log(np.array([1.0, 4.0], np.float32)), rtol=1e-6)
+
+
+def test_log_plain_tensor_keeps_the_local_kernel_and_gradient():
+    """
+    Feature: Local ``log`` kernel and its autograd for plain tensors.
+    Description: Run the forward on a plain tensor and backpropagate a weighted sum.
+    Expectation: The values are ``ln(x)`` and the gradient is ``w / x`` element-wise.
+    """
+    x = msa.tensor([2.0, 4.0], requires_grad=True)
+
+    y = msa.log(x)
+    np.testing.assert_allclose(y.asnumpy(), np.log(np.array([2.0, 4.0], np.float32)), rtol=1e-6)
+
+    (grad,) = msa.autograd.grad((y,), (x,), grad_outputs=(msa.tensor([2.0, 8.0]),))
+    # d(w * ln(x))/dx = w / x
+    np.testing.assert_allclose(grad.asnumpy(), np.array([1.0, 2.0], np.float32), rtol=1e-6)
+
+
+def test_bridge_torch_protocol_detects_a_subclass_in_any_argument_position():
+    """
+    Feature: The shared entrypoint bridge examines every argument, not only the first.
+    Description: Decorate a two-operand function and pass the subclass second.
+    Expectation: The hook handles the call and receives the raw request shape.
+    """
+    TorchFunctionTensor.calls.clear()
+
+    @bridge_torch_protocol
+    def combine(first, second):
+        return first + second
+
+    plain = msa.tensor([1.0, 2.0])
+    wrapped = TorchFunctionTensor(msa.tensor([3.0, 4.0]))
+
+    output = combine(plain, wrapped)
+
+    assert isinstance(output, TorchFunctionTensor)
+    func, _, args, kwargs = TorchFunctionTensor.calls[-1]
+    assert func.__name__ == "combine"
+    assert args == (plain, wrapped)
+    assert kwargs == {}
+    np.testing.assert_allclose(output._local_tensor.asnumpy(), np.array([4.0, 6.0], np.float32), rtol=1e-6)
+
+
+def test_bridge_torch_protocol_keeps_the_wrapped_operator_metadata():
+    """
+    Feature: The bridge keeps the operator identity visible to callers and to hook lookups.
+    Description: Decorate a function and inspect the resulting wrapper.
+    Expectation: Name, docstring and reported signature still describe the operator.
+    """
+    @bridge_torch_protocol
+    def sample_operator(value, *, out=None):
+        """Docstring of the wrapped operator."""
+        return value
+
+    assert sample_operator.__name__ == "sample_operator"
+    assert sample_operator.__doc__ == "Docstring of the wrapped operator."
+    assert list(inspect.signature(sample_operator).parameters) == ["value", "out"]
+    assert isinstance(sample_operator(msa.tensor([1.0])), msa.Tensor)
