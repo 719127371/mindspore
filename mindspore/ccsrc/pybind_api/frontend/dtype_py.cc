@@ -29,6 +29,7 @@ void RegTyping(py::module *m) {
   (void)m_sub.def("load_type", &TypeIdToType, "load type");
   (void)m_sub.def("dump_type", [](const TypePtr &t) { return t->type_id(); }, py::arg("t").none(false), "dump type");
   (void)m_sub.def("str_to_type", &StringToType, "string to typeptr");
+  (void)m_sub.def("_checkpoint_dtype_name", &Type::ToString, py::arg("dtype").none(false));
   (void)m_sub.def("type_size_in_bytes", &GetTypeByte, "type size in bytes");
   (void)m_sub.def(
     "type_to_type_id", [](const TypePtr &t) { return GetTypeId(t->type_id()); }, py::arg("t").none(false),
@@ -58,6 +59,7 @@ void RegTyping(py::module *m) {
     });
   (void)py::class_<Number, Type, std::shared_ptr<Number>>(m_sub, "Number")
     .def(py::init())
+    .def("__str__", [](const Number &number) { return number.ReprString(); })
     .def_property_readonly("itemsize", &Number::ItemSize)
     .def_property_readonly("is_signed", &Number::IsSigned)
     .def_property_readonly("is_floating_point", &Number::IsFloatingPoint)

@@ -358,6 +358,41 @@ def test_load_param_into_net():
     assert net.conv1.weight.data.asnumpy()[0][0][0][0] == 1
 
 
+@pytest.mark.parametrize("dtype, storage_name", [
+    (mstype.float32, "Float32"), (mstype.uint8, "UInt8"), (mstype.bfloat16, "BFloat16"), (mstype.bool_, "Bool")
+])
+def test_checkpoint_dtype_name(tmp_path, dtype, storage_name):
+    """
+    Feature: Numeric dtype representation.
+    Description: Compare the displayed dtype, safetensors input name and raw checkpoint field.
+    Expectation: Only the displayed name carries the module prefix.
+    """
+    tensor = Tensor([1, 0], dtype=dtype)
+    short_name = storage_name.lower()
+    assert str(tensor.dtype) == repr(dtype) == "mindspore." + short_name
+    assert str(tensor.dtype).rsplit(".", 1)[-1] == short_name
+    path = tmp_path / "dtype.ckpt"
+    save_checkpoint([{"name": "weight", "data": tensor}], str(path))
+    checkpoint = serialization.Checkpoint()
+    checkpoint.ParseFromString(path.read_bytes())
+    assert checkpoint.value[0].tensor.tensor_type == storage_name
+    assert load_checkpoint(str(path))["weight"].dtype == dtype
+
+
+def test_checkpoint_dtype_display_and_int4_metadata(tmp_path):
+    """
+    Feature: Numeric dtype display and safetensors metadata.
+    Description: Check FP8 spelling, non-numeric types and the packed int4 storage tag.
+    Expectation: The display prefix never enters the int4 metadata.
+    """
+    assert str(mstype.float8_e4m3fn) == repr(mstype.float8_e4m3fn) == "mindspore.float8_e4m3fn"
+    assert str(mstype.string) == "String"
+    assert str(mstype.tensor_type) == "Tensor"
+    path = tmp_path / "packed.safetensors"
+    save_checkpoint(NetWithDtype(mstype.qint4x2), str(path), format="safetensors")
+    assert load_checkpoint(str(path), format="safetensors")["param"].dtype == mstype.qint4x2
+
+
 def test_save_load_checkpoint_for_different_type():
     """
     Feature: Test save/load checkpoint.

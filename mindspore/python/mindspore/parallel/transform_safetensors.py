@@ -50,6 +50,7 @@ from mindspore.parallel._parallel_serialization import _build_searched_strategy,
 from mindspore.parallel._utils import _mstx_range_decorator
 from mindspore.parallel.data_access_adapter import create_data_access_adapter
 from mindspore.common import dtype as mstype
+from mindspore._c_expression.typing import Number, _checkpoint_dtype_name
 
 safetensors_to_mstype = {'Int4': mstype.qint4x2}
 
@@ -841,7 +842,7 @@ def transform_safetensors_by_stage(src_safetensors_dir, dst_safetensors_dir, ckp
                     and _parameter_not_in_local_stage(param_name, origin_dst_strategy_list, dst_strategy_list):
                 continue
             src_rank = rank % src_stage_device_num
-            param_type_dict[param_name][src_rank] = str(param.data.dtype)
+            param_type_dict[param_name][src_rank] = _checkpoint_dtype_name(param.data.dtype)
             param_total_dict[param_name][src_rank] = param
             param_attr_dict[param_name][src_rank] = (True, False)
 
@@ -902,7 +903,7 @@ def transform_safetensors_by_rank(rank_id, safetensor_files_map, save_safetensor
                     and _parameter_not_in_local_stage(param_name, origin_dst_strategy_list, dst_strategy_list):
                 continue
             src_rank = rank % src_stage_device_num
-            param_type_dict[param_name][src_rank] = str(param.data.dtype)
+            param_type_dict[param_name][src_rank] = _checkpoint_dtype_name(param.data.dtype)
             # if param.data.dtype == mstype.bfloat16:
             #     param.set_dtype(mstype.float32)
             param_total_dict[param_name][src_rank] = param
@@ -1157,7 +1158,7 @@ def _transform_parallel_safetensor(rank_id, param_total_dict, param_attr_dict, s
 def _cal_param_size(shape, dtype):
     """cal param size by dtype and shape"""
     num_elements = math.prod(shape)
-    element_size = np_dtype_size.get(str(dtype), 4)
+    element_size = dtype.itemsize if isinstance(dtype, Number) else np_dtype_size.get(str(dtype), 4)
     total_bytes = num_elements * element_size
     return total_bytes
 

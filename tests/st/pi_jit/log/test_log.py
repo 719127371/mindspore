@@ -179,7 +179,8 @@ def test_pijit_log_trace_content():
 
     assert "z = ops.add(x, y)" in data
     assert "10 CALL_FUNCTION 2" in data
-    assert "[Function:add, Tensor:{shape=(4,), type=Float32}, Tensor:{shape=(4,), type=Float32}]" in data
+    tensor_info = "Tensor:{shape=(4,), type=mindspore.float32}"
+    assert f"[Function:add, {tensor_info}, {tensor_info}]" in data
 
     os.remove(f"{test_case_name}_log.txt")
 

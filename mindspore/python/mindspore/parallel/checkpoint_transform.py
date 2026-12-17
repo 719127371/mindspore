@@ -45,6 +45,7 @@ from mindspore.parallel._parallel_serialization import _rank_list_for_transform_
     _check_checkpoint_file, _check_predict_strategy, _gather_tasks_load_dis, _get_param_list_when_first_dim_sharded, \
     _convert_to_layout, _restore_group_info_list
 from mindspore._c_expression import AutoParallelContext
+from mindspore._c_expression.typing import _checkpoint_dtype_name
 from mindspore.parallel.transform_safetensors import _transform_safetensors, _collect_safetensor_files, \
     _load_parallel_checkpoint
 
@@ -434,7 +435,7 @@ def transform_checkpoint_by_rank(rank_id, checkpoint_files_map, save_checkpoint_
                     and _parameter_not_in_local_stage(param_name, origin_dst_strategy_list, dst_strategy_list):
                 continue
             src_rank = rank % src_stage_device_num
-            param_type_dict[param_name][src_rank] = str(param.data.dtype)
+            param_type_dict[param_name][src_rank] = _checkpoint_dtype_name(param.data.dtype)
             if param.data.dtype == mstype.bfloat16:
                 param.set_dtype(mstype.float32)
             param_total_dict[param_name][src_rank] = param.data.asnumpy()
@@ -483,7 +484,7 @@ def _transform_checkpoint_by_stage(src_checkpoints_dir, dst_checkpoints_dir, ckp
                     and _parameter_not_in_local_stage(param_name, origin_dst_strategy_list, dst_strategy_list):
                 continue
             src_rank = rank % src_stage_device_num
-            param_type_dict[param_name][src_rank] = str(param.data.dtype)
+            param_type_dict[param_name][src_rank] = _checkpoint_dtype_name(param.data.dtype)
             if param.data.dtype == mstype.bfloat16:
                 param.set_dtype(mstype.float32)
             param_total_dict[param_name][src_rank] = param.data.asnumpy()
@@ -551,7 +552,7 @@ def _transform_checkpoints(src_checkpoints_dir, dst_checkpoints_dir, ckpt_prefix
             ckpt_dict = ms.load_checkpoint(all_checkpoint_files_map.get(int(needed_rank)))
             for param_name, param in ckpt_dict.items():
                 src_rank = int(needed_rank) % src_stage_device_num
-                param_type_dict[param_name][src_rank] = str(param.data.dtype)
+                param_type_dict[param_name][src_rank] = _checkpoint_dtype_name(param.data.dtype)
                 if param.data.dtype == mstype.bfloat16:
                     param.set_dtype(mstype.float32)
                 param_total_dict[param_name][src_rank] = param.data.asnumpy()

@@ -48,6 +48,7 @@ except:
 
 from mindspore import Tensor
 from mindspore.common import np_dtype
+from mindspore._c_expression.typing import _checkpoint_dtype_name
 from mindspore.train.serialization import _exec_save, _parse_ckpt_proto, tensor_to_np_type, tensor_to_ms_type
 
 import safetensors
@@ -1556,7 +1557,7 @@ def get_data_list(param_dict):
             for dim in value.shape:
                 dims.append(dim)
         data_list[key].append(dims)
-        tensor_type = str(value.dtype)
+        tensor_type = _checkpoint_dtype_name(value.dtype)
         data_list[key].append(tensor_type)
         data = value.asnumpy().reshape(-1)
         data_list[key].append(data)
@@ -1595,18 +1596,11 @@ def load_checkpoint(ckpt_file_name):
 
             data = element.tensor.tensor_content
             data_type = element.tensor.tensor_type
-            np_type = tensor_to_np_type.get(data_type)
+            np_type = tensor_to_np_type(data_type)
             ms_type = tensor_to_ms_type[data_type]
             if data_type == 'str':
                 str_length = int(len(data) / 4)
                 np_type = np_type + str(str_length)
-            if data_type == "BFloat16":
-                dims = element.tensor.dims
-                param_data = np.frombuffer(data, np_type)
-                param_data = param_data.reshape(list(dims))
-                parameter = Tensor.from_numpy(param_data)
-                parameter_dict[element.tag] = parameter
-                continue
             element_data = np.frombuffer(data, np_type)
             param_data_list.append(element_data)
             if (element_id == len(checkpoint_list.value) - 1) or \
@@ -1618,12 +1612,7 @@ def load_checkpoint(ckpt_file_name):
                 if dims == [0] and data_type == 'str':
                     parameter_dict[element.tag] = str(element_data[0])
                 else:
-                    if dims == [0] and 'Float' in data_type:
-                        param_data = float(param_data[0])
-                    if dims == [0] and 'Int' in data_type:
-                        param_data = int(param_data[0])
-                    if dims not in ([0], [1]):
-                        param_data = param_data.reshape(list(dims))
+                    param_data = param_data.reshape(() if dims == [0] else tuple(dims))
                     parameter = Tensor.from_numpy(param_data)
                     parameter_dict[element.tag] = parameter
 

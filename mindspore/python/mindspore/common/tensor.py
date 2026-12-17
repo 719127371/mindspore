@@ -3229,7 +3229,7 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             >>> from mindspore import Tensor
             >>> x = Tensor([[1.2, 2], [3.4, 4]], dtype=mindspore.float32)
             >>> print(x.type())
-            Float32
+            mindspore.float32
             >>> print(x.type(dtype=mindspore.int32))
             [[1 2]
              [3 4]]

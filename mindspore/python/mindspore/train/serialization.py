@@ -59,6 +59,7 @@ from mindspore.common.initializer import initializer
 from mindspore.common.parameter import Parameter, _offload_if_config
 from mindspore.common.tensor import Tensor
 from mindspore._c_expression import TensorPy as Tensor_
+from mindspore._c_expression.typing import _checkpoint_dtype_name
 from mindspore.common.file_system import FileSystem, _register_basic_file_system, _register_mindio_file_system
 from mindspore.communication.management import get_rank, get_group_size
 from mindspore.ops import Cast
@@ -436,12 +437,12 @@ def _exec_save(ckpt_file_name, data_list, enc_key=None, enc_mode="AES-GCM", crc_
                 for name in sorted(data_list.keys()):
                     value = data_list[name]
                     if isinstance(value[2], np.ndarray):
-                        if value[1] == str(mstype.qint4x2):
-                            meta_data[name] = str(mstype.qint4x2)
+                        if value[1] == _checkpoint_dtype_name(mstype.qint4x2):
+                            meta_data[name] = _checkpoint_dtype_name(mstype.qint4x2)
                         save_dict[name] = value[2]
                     else:
                         if value[2].dtype == mstype.qint4x2:
-                            meta_data[name] = str(mstype.qint4x2)
+                            meta_data[name] = _checkpoint_dtype_name(mstype.qint4x2)
                         save_dict[name] = value[2].asnumpy()
 
                     if crc_check:
@@ -765,7 +766,7 @@ def save_checkpoint(save_obj, ckpt_file_name, integrated_save=True,
                     for dim in param['data'].shape:
                         dims.append(dim)
                     data_list[key].append(dims)
-                    tensor_type = str(param["data"].dtype)
+                    tensor_type = _checkpoint_dtype_name(param["data"].dtype)
                     data_list[key].append(tensor_type)
                     data = param["data"] if async_save is False else param["data"].asnumpy()
                     data_list[key].append(data)
@@ -936,7 +937,7 @@ def _convert_cell_to_param_list(save_obj, integrated_save, append_dict, choice_f
                                                       integrated_save)
             param_data.append(param_tensor)
             param_data.append(param_tensor.shape)
-            param_data.append(str(param_tensor.dtype))
+            param_data.append(_checkpoint_dtype_name(param_tensor.dtype))
             param_data.append(value.key)
         else:
             if append_dict and "__exception_save__" in append_dict:
