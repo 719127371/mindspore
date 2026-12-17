@@ -23,7 +23,7 @@ def run_test_case_common(test_file_name, test_case_name, log_config):
     cmd = f"export MS_JIT_BYTECODE_LOGS={log_config}; export GLOG_v=2; export GLOG_logtostderr=1;" \
           + f"python {test_file_name} > {test_case_name}_log.txt 2>&1"
     subprocess.check_output(cmd, shell=True)
-    with open(f"{test_case_name}_log.txt", "r") as f:
+    with open(f"{test_case_name}_log.txt", "r", encoding="utf-8") as f:
         data = f.read()
     return data
 
@@ -285,7 +285,7 @@ def run_pytest(test_file_name, test_case_name, log_config):
     cmd = f"export MS_JIT_BYTECODE_LOGS={log_config}; export GLOG_v=2; export GLOG_logtostderr=1;" \
           + f"python -m pytest -vs {test_file_name}::{test_case_name} > {test_case_name}_log.txt 2>&1"
     subprocess.check_output(cmd, shell=True)
-    with open(f"{test_case_name}_log.txt", "r") as f:
+    with open(f"{test_case_name}_log.txt", "r", encoding="utf-8") as f:
         data = f.read()
     return data
 

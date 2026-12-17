@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Tests for the Tensor.type API."""
 import numpy as np
 import pytest
 from tests.mark_utils import arg_mark
@@ -22,7 +23,7 @@ from mindspore import Tensor
 
 class Net(nn.Cell):
     def __init__(self, dtype=None):
-        super(Net, self).__init__()
+        super().__init__()
         self.dtype = dtype
 
     def construct(self, x):
